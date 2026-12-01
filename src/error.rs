@@ -98,6 +98,7 @@ impl core::error::Error for MspFrameError {}
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[non_exhaustive]
 pub enum MspDecodeError {
+    /// The decoder does not handle this command in the frame's direction.
     UnsupportedCommand {
         command_id: u16,
     },
@@ -141,7 +142,7 @@ impl MspDecodeError {
         }
     }
 
-    /// Returns `true` if the command ID is not supported by [`crate::MspPacket`].
+    /// Returns `true` if the decoder does not handle the command in the frame's direction.
     #[must_use]
     pub const fn is_unsupported(&self) -> bool {
         matches!(self, Self::UnsupportedCommand { .. })
@@ -234,6 +235,10 @@ pub enum MspEncodeError {
         expected: usize,
         written: usize,
     },
+    /// The payload fields cannot be represented by the command's wire layout.
+    InvalidPayload {
+        command_id: u16,
+    },
 }
 
 impl core::fmt::Display for MspEncodeError {
@@ -262,6 +267,9 @@ impl core::fmt::Display for MspEncodeError {
                     f,
                     "MSP payload size mismatch: expected {expected} bytes, wrote {written}"
                 )
+            }
+            Self::InvalidPayload { command_id } => {
+                write!(f, "invalid MSP payload for command {command_id}")
             }
         }
     }
