@@ -859,8 +859,325 @@ fn variable_payloads_accept_native_views_up_to_their_capacity() {
 }
 
 #[test]
+fn osd_config_replies_match_betaflight_layouts() {
+    use uf_msp::MspOsdConfig;
+    use uf_msp::MspOsdConfigExtended;
+    use uf_msp::commands::MSP_OSD_CONFIG;
+
+    let response = [
+        0x61, 3, 1, 20, 0x34, 0x12, 0, 2, 0x78, 0x56, // header
+        0x12, 0x20, 0x34, 0x40, // two positions
+        3, 0, 1, 0, // three statistic states
+        2, 0x34, 0x12, 0x78, 0x56, // two timers
+        0x34, 0x12, 20, 0x34, 0x12, 0x78, 0x56, // warning masks and count
+        3, 2, 4, 24, 11, 70, 0, 0x9c, 0xff, // profiles, overlay, frame, alarms
+    ];
+    let mut config = MspOsdConfig::default();
+    config.set_item_positions(&[0x2012, 0x4034]).unwrap();
+    config.set_statistics(&[0, 1, 0]).unwrap();
+    config.set_timers(&[0x1234, 0x5678]).unwrap();
+    config.flags = 0x61;
+    config.video_system = 3;
+    config.units = 1;
+    config.rssi_alarm = 20;
+    config.capacity_alarm = 0x1234;
+    config.altitude_alarm = 0x5678;
+    config.enabled_warnings_low = 0x1234;
+    config.extended = Some(MspOsdConfigExtended {
+        warning_count: 20,
+        enabled_warnings: 0x5678_1234,
+        profile_count: 3,
+        profile_index: 2,
+        stick_overlay_mode: 4,
+        camera_frame: Some([24, 11]),
+        link_quality_alarm: Some(70),
+        rssi_dbm_alarm: Some(-100),
+    });
+    let current = config.clone();
+    config.extended.as_mut().unwrap().rssi_dbm_alarm = None;
+    let legacy = config;
+
+    for version in VERSIONS {
+        for (config, payload) in [
+            (&current, &response[..]),
+            (&legacy, &response[..response.len() - 2]),
+        ] {
+            let bytes = wire(version, b'>', MSP_OSD_CONFIG, payload);
+            let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+            assert_eq!(MspOsdConfig::try_from(frame).as_ref(), Ok(config));
+            assert_eq!(
+                MspPacket::try_from(frame),
+                Err(MspDecodeError::UnsupportedCommand {
+                    command_id: MSP_OSD_CONFIG
+                })
+            );
+            let mut encoded = [0; 64];
+            assert_eq!(
+                write_packet_to_buffer(
+                    &mut encoded,
+                    frame.version(),
+                    frame.direction(),
+                    frame.flags(),
+                    config
+                ),
+                Ok(bytes.len())
+            );
+            assert_eq!(&encoded[..bytes.len()], bytes.as_slice());
+        }
+    }
+}
+
+#[test]
+fn osd_config_requests_and_ack_match_betaflight_layouts() {
+    use uf_msp::MspSetOsdConfig;
+    use uf_msp::MspSetOsdGeneralConfig;
+
+    let general = MspSetOsdGeneralConfig {
+        video_system: 3,
+        units: 1,
+        rssi_alarm: 20,
+        capacity_alarm: 0x1234,
+        altitude_alarm: 0x5678,
+        enabled_warnings_low: Some(0x1234),
+        enabled_warnings: Some(0x5678_1234),
+        profile_index: Some(2),
+        stick_overlay_mode: Some(4),
+        camera_frame: Some([24, 11]),
+        link_quality_alarm: Some(70),
+        rssi_dbm_alarm: Some(-100),
+    };
+    let request = [
+        0xff, 3, 1, 20, 0x34, 0x12, 0, 0, 0x78, 0x56, // general settings
+        0x34, 0x12, 0x34, 0x12, 0x78, 0x56, // warning masks with no count
+        2, 4, 24, 11, 70, 0, 0x9c, 0xff,
+    ];
+    let fixtures: [(u8, u16, MspMessage, &[u8]); 7] = [
+        (b'<', 84, MspMessage::OsdConfigRequest, &[]),
+        (
+            b'<',
+            85,
+            MspMessage::SetOsdConfig(MspSetOsdConfig::General(general)),
+            &request,
+        ),
+        (
+            b'<',
+            85,
+            MspMessage::SetOsdConfig(MspSetOsdConfig::General(MspSetOsdGeneralConfig {
+                enabled_warnings_low: Some(0x1234),
+                video_system: 3,
+                units: 1,
+                rssi_alarm: 20,
+                capacity_alarm: 0x1234,
+                altitude_alarm: 0x5678,
+                ..MspSetOsdGeneralConfig::default()
+            })),
+            &request[..12],
+        ),
+        (
+            b'<',
+            85,
+            MspMessage::SetOsdConfig(MspSetOsdConfig::Timer {
+                index: 1,
+                value: 0x1234,
+            }),
+            &[0xfe, 1, 0x34, 0x12],
+        ),
+        (
+            b'<',
+            85,
+            MspMessage::SetOsdConfig(MspSetOsdConfig::Item {
+                index: 5,
+                value: 0x4034,
+                screen: None,
+            }),
+            &[5, 0x34, 0x40],
+        ),
+        (
+            b'<',
+            85,
+            MspMessage::SetOsdConfig(MspSetOsdConfig::Item {
+                index: 5,
+                value: 1,
+                screen: Some(0),
+            }),
+            &[5, 1, 0, 0],
+        ),
+        (b'>', 85, MspMessage::SetOsdConfigResponse, &[]),
+    ];
+    for version in VERSIONS {
+        for (direction, command, message, payload) in &fixtures {
+            let bytes = wire(version, *direction, *command, payload);
+            let expected = MspPacket {
+                version,
+                flags: if version == MspVersion::V1 { 0 } else { 0xa5 },
+                message: message.clone(),
+            };
+            let mut parser = MspParser::<64>::new();
+            let mut input = bytes.as_slice();
+            let mut decoded = parser.packets(&mut input);
+            assert_eq!(decoded.next().as_ref(), Some(&Ok(expected.clone())));
+            assert_eq!(decoded.next(), None);
+            let mut encoded = [0; 64];
+            assert_eq!(expected.to_bytes(&mut encoded), Ok(bytes.len()));
+            assert_eq!(&encoded[..bytes.len()], bytes.as_slice());
+        }
+    }
+}
+
+#[test]
+fn osd_config_decodes_fragmented_jumbo_frames() {
+    use uf_msp::CapacityError;
+    use uf_msp::MAX_OSD_ITEMS;
+    use uf_msp::MAX_OSD_STATS;
+    use uf_msp::MAX_OSD_TIMERS;
+    use uf_msp::MspOsdConfig;
+    use uf_msp::commands::MSP_OSD_CONFIG;
+
+    let mut payload = vec![
+        0x61,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        u8::try_from(MAX_OSD_ITEMS).unwrap(),
+        0,
+        0,
+    ];
+    for _ in 0..MAX_OSD_ITEMS {
+        payload.extend([0xcd, 0xab]);
+    }
+    payload.push(u8::try_from(MAX_OSD_STATS).unwrap());
+    payload.extend([1; MAX_OSD_STATS]);
+    payload.extend([2, 0x34, 0x12, 0x78, 0x56, 0, 0]);
+
+    let positions = [0xabcd; MAX_OSD_ITEMS];
+    let statistics = [1; MAX_OSD_STATS];
+    let timers = [0x1234, 0x5678];
+    let mut config = MspOsdConfig::default();
+    config.set_item_positions(&positions).unwrap();
+    config.set_statistics(&statistics).unwrap();
+    config.set_timers(&timers).unwrap();
+    config.flags = 0x61;
+    config.video_system = 3;
+    assert_eq!(
+        config.set_item_positions(&[0; MAX_OSD_ITEMS + 1]),
+        Err(CapacityError::new(MAX_OSD_ITEMS, MAX_OSD_ITEMS + 1))
+    );
+    assert_eq!(
+        config.set_statistics(&[0; MAX_OSD_STATS + 1]),
+        Err(CapacityError::new(MAX_OSD_STATS, MAX_OSD_STATS + 1))
+    );
+    assert_eq!(
+        config.set_timers(&[0; MAX_OSD_TIMERS + 1]),
+        Err(CapacityError::new(MAX_OSD_TIMERS, MAX_OSD_TIMERS + 1))
+    );
+    assert_eq!(config.item_positions(), &positions);
+    assert_eq!(config.statistics(), &statistics);
+    assert_eq!(config.timers(), &timers);
+    for version in VERSIONS {
+        let bytes = wire(version, b'>', MSP_OSD_CONFIG, &payload);
+        let mut stream = bytes.clone();
+        stream.extend(wire(version, b'<', MSP_ATTITUDE, &[]));
+        let mut parser = MspParser::<512>::new();
+        let mut osd_replies = 0;
+        let mut telemetry_requests = 0;
+        for mut chunk in stream.chunks(13) {
+            while let Some(frame) = parser.next(&mut chunk) {
+                if frame.command_id() == MSP_OSD_CONFIG {
+                    let decoded = MspOsdConfig::try_from(frame).unwrap();
+                    assert_eq!(decoded, config);
+                    let mut encoded = [0; 512];
+                    assert_eq!(
+                        write_packet_to_buffer(
+                            &mut encoded,
+                            frame.version(),
+                            frame.direction(),
+                            frame.flags(),
+                            &decoded
+                        ),
+                        Ok(bytes.len())
+                    );
+                    assert_eq!(&encoded[..bytes.len()], bytes.as_slice());
+                    osd_replies += 1;
+                } else {
+                    assert_eq!(
+                        MspPacket::try_from(frame).unwrap().message,
+                        MspMessage::AttitudeRequest
+                    );
+                    telemetry_requests += 1;
+                }
+            }
+        }
+        assert_eq!((osd_replies, telemetry_requests), (1, 1));
+    }
+}
+
+#[test]
+fn osd_config_rejects_truncated_and_unrepresentable_settings() {
+    use uf_msp::MspOsdConfig;
+    use uf_msp::MspSetOsdConfig;
+    use uf_msp::MspSetOsdGeneralConfig;
+    use uf_msp::commands::MSP_OSD_CONFIG;
+
+    for (direction, command_id, expected) in [
+        (
+            b'<',
+            MSP_OSD_CONFIG,
+            MspDecodeError::UnsupportedCommand {
+                command_id: MSP_OSD_CONFIG,
+            },
+        ),
+        (
+            b'>',
+            MSP_ATTITUDE,
+            MspDecodeError::UnsupportedCommand {
+                command_id: MSP_ATTITUDE,
+            },
+        ),
+        (
+            b'!',
+            MSP_OSD_CONFIG,
+            MspDecodeError::RemoteError {
+                command_id: MSP_OSD_CONFIG,
+            },
+        ),
+    ] {
+        let bytes = wire(MspVersion::V1, direction, command_id, &[]);
+        let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+        assert_eq!(MspOsdConfig::try_from(frame), Err(expected));
+        if direction == b'!' {
+            assert_eq!(MspPacket::try_from(frame), Err(expected));
+        }
+    }
+
+    let mut response = [0; 14];
+    response[7] = 5;
+    assert!(matches!(
+        MspOsdConfig::try_from(response.as_slice()),
+        Err(MspDecodeError::PayloadTooShort { command_id: 84, .. })
+    ));
+    for request in [&[0xfe, 0, 0][..], &[0xff, 0, 0][..]] {
+        assert!(matches!(
+            MspSetOsdConfig::try_from(request),
+            Err(MspDecodeError::PayloadTooShort { command_id: 85, .. })
+        ));
+    }
+    let mut buffer = [0; 32];
+    let bad_general = MspSetOsdConfig::General(MspSetOsdGeneralConfig {
+        enabled_warnings: Some(0x1234_5678),
+        ..MspSetOsdGeneralConfig::default()
+    });
+    assert_eq!(
+        bad_general.to_bytes(&mut buffer),
+        Err(MspEncodeError::InvalidPayload { command_id: 85 })
+    );
+}
+
+#[test]
 fn owned_packet_stack_footprint() {
-    // Guard embedded stack footprint: owned packets must stay compact (<= 64 bytes).
+    // Guard the stack footprint of the compact owned packet types.
     assert!(
         core::mem::size_of::<MspMessage>() <= 64,
         "MspMessage grew too large for embedded stacks: {} bytes",

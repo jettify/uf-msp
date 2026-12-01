@@ -1,4 +1,5 @@
 mod info;
+mod osd;
 mod power;
 mod rc;
 mod telemetry;
@@ -18,6 +19,13 @@ pub use info::MspStatus;
 pub use info::MspStatusExtended;
 pub use info::MspStatusTail;
 pub use info::MspUid;
+pub use osd::MAX_OSD_ITEMS;
+pub use osd::MAX_OSD_STATS;
+pub use osd::MAX_OSD_TIMERS;
+pub use osd::MspOsdConfig;
+pub use osd::MspOsdConfigExtended;
+pub use osd::MspSetOsdConfig;
+pub use osd::MspSetOsdGeneralConfig;
 pub use power::MspAnalog;
 pub use power::MspBatteryProfile;
 pub use power::MspBatteryProfileRequest;
@@ -54,12 +62,14 @@ use crate::commands::MSP_FC_VARIANT;
 use crate::commands::MSP_FC_VERSION;
 use crate::commands::MSP_FEATURE_CONFIG;
 use crate::commands::MSP_NAME;
+use crate::commands::MSP_OSD_CONFIG;
 use crate::commands::MSP_RAW_GPS;
 use crate::commands::MSP_RAW_IMU;
 use crate::commands::MSP_RC;
 use crate::commands::MSP_REBOOT;
 use crate::commands::MSP_RX_MAP;
 use crate::commands::MSP_SET_NAME;
+use crate::commands::MSP_SET_OSD_CONFIG;
 use crate::commands::MSP_SET_RAW_RC;
 use crate::commands::MSP_STATUS;
 use crate::commands::MSP_UID;
@@ -96,26 +106,26 @@ macro_rules! impl_try_from_bytes {
     };
 }
 
-// Each row declares a request and response. A variant without a type has an empty payload.
+// Each row declares a request and an optional response. A variant without a type has an empty payload.
 macro_rules! define_msp_messages {
     (
         $(
             $command:ident => (
-                $request:ident $(($request_payload:ty))?,
-                $response:ident $(($response_payload:ty))?
+                $request:ident $(($request_payload:ty))?
+                $(, $response:ident $(($response_payload:ty))?)?
             )
         ),+ $(,)?
     ) => {
         const _: () = {
             $(
                 $(assert!(<$request_payload as MspPayload>::COMMAND_ID == $command);)?
-                $(assert!(<$response_payload as MspPayload>::COMMAND_ID == $command);)?
+                $($(assert!(<$response_payload as MspPayload>::COMMAND_ID == $command);)?)?
             )+
         };
 
         $(
             $(impl_try_from_bytes!($request_payload);)?
-            $(impl_try_from_bytes!($response_payload);)?
+            $($(impl_try_from_bytes!($response_payload);)?)?
         )+
 
         /// Supported MSP requests, responses, and setter acknowledgments.
@@ -125,7 +135,7 @@ macro_rules! define_msp_messages {
         pub enum MspMessage {
             $(
                 $request $(($request_payload))?,
-                $response $(($response_payload))?,
+                $($response $(($response_payload))?,)?
             )+
         }
 
@@ -135,8 +145,8 @@ macro_rules! define_msp_messages {
             pub const fn command_id(&self) -> u16 {
                 match self {
                     $(
-                        define_msp_messages!(@pattern $request $(($request_payload))?, _)
-                        | define_msp_messages!(@pattern $response $(($response_payload))?, _) => $command,
+                        define_msp_messages!(@pattern $request $(($request_payload))?, _) => $command,
+                        $(define_msp_messages!(@pattern $response $(($response_payload))?, _) => $command,)?
                     )+
                 }
             }
@@ -149,9 +159,9 @@ macro_rules! define_msp_messages {
                         define_msp_messages!(@pattern $request $(($request_payload))?, _) => {
                             MspDirection::Request
                         }
-                        define_msp_messages!(@pattern $response $(($response_payload))?, _) => {
+                        $(define_msp_messages!(@pattern $response $(($response_payload))?, _) => {
                             MspDirection::Response
-                        }
+                        })?
                     )+
                 }
             }
@@ -171,12 +181,12 @@ macro_rules! define_msp_messages {
                                 $(, payload: $request_payload)?
                             )
                         }
-                        define_msp_messages!(@pattern $response $(($response_payload))?, payload) => {
+                        $(define_msp_messages!(@pattern $response $(($response_payload))?, payload) => {
                             define_msp_messages!(
                                 @encode buffer, version, direction, flags, $command
                                 $(, payload: $response_payload)?
                             )
-                        }
+                        })?
                     )+
                 }
             }
@@ -193,7 +203,9 @@ macro_rules! define_msp_messages {
                             command_id,
                             direction,
                             || define_msp_messages!(@decode payload, $request $(($request_payload))?),
-                            || define_msp_messages!(@decode payload, $response $(($response_payload))?),
+                            || define_msp_messages!(
+                                @decode_response command_id, payload $(, $response $(($response_payload))?)?
+                            ),
                         ),
                     )+
                     _ => Err(MspDecodeError::UnsupportedCommand { command_id }),
@@ -224,6 +236,13 @@ macro_rules! define_msp_messages {
     (@decode $payload:ident, $variant:ident ($ty:ty)) => {
         <$ty as MspPayload>::from_bytes($payload).map(Self::$variant)
     };
+
+    (@decode_response $command_id:ident, $payload:ident) => {
+        Err(MspDecodeError::UnsupportedCommand { command_id: $command_id })
+    };
+    (@decode_response $command_id:ident, $payload:ident, $variant:ident $(($ty:ty))?) => {
+        define_msp_messages!(@decode $payload, $variant $(($ty))?)
+    };
 }
 
 define_msp_messages! {
@@ -245,12 +264,16 @@ define_msp_messages! {
     MSP_ANALOG           => (AnalogRequest, Analog(MspAnalog)),
     MSP_BATTERY_STATE    => (BatteryStateRequest, BatteryState(MspBatteryState)),
     MSP2_BATTERY_PROFILE => (BatteryProfileRequest(MspBatteryProfileRequest), BatteryProfile(MspBatteryProfile)),
+    MSP_OSD_CONFIG       => (OsdConfigRequest),
+    MSP_SET_OSD_CONFIG   => (SetOsdConfig(MspSetOsdConfig), SetOsdConfigResponse),
     MSP_SET_NAME         => (SetName(MspSetName), SetNameResponse),
     MSP_SET_RAW_RC       => (SetRawRc(MspSetRawRc), SetRawRcResponse),
     MSP_REBOOT           => (RebootRequest(MspRebootRequest), Reboot(MspRebootResponse)),
     MSP_ACC_CALIBRATION  => (AccCalibrationRequest, AccCalibrationResponse),
     MSP_EEPROM_WRITE     => (EepromWriteRequest, EepromWriteResponse),
 }
+
+impl_try_from_bytes!(MspOsdConfig);
 
 /// An owned decoded packet, independent of the parser and its input bytes.
 ///
@@ -326,6 +349,9 @@ impl TryFrom<&[u8]> for MspPacket {
 
 impl<const N: usize> MspParser<N> {
     /// Consumes the next validated frame and decodes it into an owned packet.
+    ///
+    /// Use [`Self::next`] to read OSD settings replies and decode them with
+    /// [`MspOsdConfig::try_from`].
     ///
     /// Incomplete input is retained according to the same spill-buffer rules
     /// as [`Self::next`].
