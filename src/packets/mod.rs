@@ -20,6 +20,7 @@ pub use info::MspFcVariant;
 pub use info::MspFcVersion;
 pub use info::MspFeatureConfig;
 pub use info::MspName;
+pub use info::MspPx4Status;
 pub use info::MspRebootRequest;
 pub use info::MspRebootResponse;
 pub use info::MspSetName;
@@ -48,8 +49,10 @@ pub use sensors::MspSensorGps;
 pub use sensors::MspSensorOpticalFlow;
 pub use sensors::MspSensorRangefinder;
 pub use telemetry::MspAltitude;
+pub use telemetry::MspAltitudeWithBarometer;
 pub use telemetry::MspAttitude;
 pub use telemetry::MspCompGps;
+pub use telemetry::MspPx4RawGps;
 pub use telemetry::MspRawGps;
 pub use telemetry::MspRawGpsDop;
 pub use telemetry::MspRawGpsExtended;
@@ -316,7 +319,12 @@ define_msp_messages! {
     MSP_EEPROM_WRITE     => (EepromWriteRequest, EepromWriteResponse),
 }
 
-impl_try_from_bytes!(MspOsdConfig);
+impl_try_from_bytes!(
+    MspAltitudeWithBarometer,
+    MspOsdConfig,
+    MspPx4RawGps,
+    MspPx4Status
+);
 
 /// An owned decoded packet, independent of the parser and its input bytes.
 ///

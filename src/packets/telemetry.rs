@@ -83,6 +83,8 @@ impl MspPayload for MspRawImu {
 }
 
 /// Altitude and vertical speed transmitted by `MSP_ALTITUDE`.
+///
+/// Use [`MspAltitudeWithBarometer`] to read the barometer field on senders that include it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspAltitude {
@@ -111,7 +113,46 @@ impl MspPayload for MspAltitude {
     }
 }
 
+/// The 10-byte `MSP_ALTITUDE` layout used by INAV and older PX4 OSD firmware.
+///
+/// Use `MspAltitude` for the common six-byte prefix across firmware families.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct MspAltitudeWithBarometer {
+    /// Estimated altitude in centimeters. The reference depends on the firmware.
+    pub altitude_cm: i32,
+    /// Vertical speed in centimeters per second.
+    pub vario_cm_s: i16,
+    /// Barometer altitude reported by the firmware.
+    pub barometer_altitude_cm: i32,
+}
+
+impl MspPayload for MspAltitudeWithBarometer {
+    const COMMAND_ID: u16 = MSP_ALTITUDE;
+    const MIN_PAYLOAD_SIZE: usize = 10;
+
+    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
+        let mut reader =
+            PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
+        Ok(Self {
+            altitude_cm: reader.read_i32()?,
+            vario_cm_s: reader.read_i16()?,
+            barometer_altitude_cm: reader.read_i32()?,
+        })
+    }
+
+    fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+        let mut writer = PayloadWriter::with_min_size(buffer, Self::MIN_PAYLOAD_SIZE)?;
+        writer.write_i32(self.altitude_cm)?;
+        writer.write_i16(self.vario_cm_s)?;
+        writer.write_i32(self.barometer_altitude_cm)?;
+        Ok(writer.written())
+    }
+}
+
 /// Position and ground velocity from `MSP_RAW_GPS`.
+///
+/// For PX4's GPS altitude and course units, select [`MspPx4RawGps`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspRawGps {
@@ -126,11 +167,11 @@ pub struct MspRawGps {
     pub dop: Option<MspRawGpsDop>,
 }
 
-/// Optional dilution of precision fields from Betaflight's `MSP_RAW_GPS` response.
+/// Optional dilution of precision fields from `MSP_RAW_GPS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspRawGpsDop {
-    /// HDOP in Betaflight 4.4, and PDOP in Betaflight 4.5 and later.
+    /// HDOP in INAV and Betaflight 4.4, and PDOP in Betaflight 4.5 and later.
     pub dop_centi: u16,
     pub extended: Option<MspRawGpsExtended>,
 }
@@ -205,6 +246,60 @@ impl MspPayload for MspRawGps {
                 writer.write_u8(extended.satellites_in_view)?;
             }
         }
+        Ok(writer.written())
+    }
+}
+
+/// PX4 OSD layout for `MSP_RAW_GPS`.
+///
+/// Select this type when the sender is known to be PX4. The wire length is also
+/// used by other firmware with different altitude and course units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct MspPx4RawGps {
+    /// PX4 fix code: 0 for no fix, 1 for 2D, 2 for 3D.
+    pub fix: u8,
+    pub satellites: u8,
+    pub latitude_e7: i32,
+    pub longitude_e7: i32,
+    /// Signed altitude above mean sea level in centimeters.
+    pub altitude_cm: i16,
+    /// Speed in centimeters per second. PX4 can report airspeed in this field.
+    pub speed_cm_s: i16,
+    /// Course in hundredths of a degree as transmitted. PX4 versions may send zero.
+    pub ground_course_centidegrees: u16,
+    pub hdop_centi: u16,
+}
+
+impl MspPayload for MspPx4RawGps {
+    const COMMAND_ID: u16 = MSP_RAW_GPS;
+    const MIN_PAYLOAD_SIZE: usize = 18;
+
+    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
+        let mut reader =
+            PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
+        Ok(Self {
+            fix: reader.read_u8()?,
+            satellites: reader.read_u8()?,
+            latitude_e7: reader.read_i32()?,
+            longitude_e7: reader.read_i32()?,
+            altitude_cm: reader.read_i16()?,
+            speed_cm_s: reader.read_i16()?,
+            ground_course_centidegrees: reader.read_u16()?,
+            hdop_centi: reader.read_u16()?,
+        })
+    }
+
+    fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+        let mut writer = PayloadWriter::with_min_size(buffer, Self::MIN_PAYLOAD_SIZE)?;
+        writer.write_u8(self.fix)?;
+        writer.write_u8(self.satellites)?;
+        writer.write_i32(self.latitude_e7)?;
+        writer.write_i32(self.longitude_e7)?;
+        writer.write_i16(self.altitude_cm)?;
+        writer.write_i16(self.speed_cm_s)?;
+        writer.write_u16(self.ground_course_centidegrees)?;
+        writer.write_u16(self.hdop_centi)?;
         Ok(writer.written())
     }
 }

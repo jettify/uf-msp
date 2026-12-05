@@ -775,6 +775,9 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<MspAttitude>();
     assert_defmt_format::<MspRawImu>();
     assert_defmt_format::<MspAltitude>();
+    assert_defmt_format::<uf_msp::MspAltitudeWithBarometer>();
+    assert_defmt_format::<uf_msp::MspPx4RawGps>();
+    assert_defmt_format::<uf_msp::MspPx4Status>();
     assert_defmt_format::<MspMessage>();
     assert_defmt_format::<MspPacket>();
     assert_defmt_format::<MspDecodeError>();
@@ -1663,6 +1666,185 @@ fn mspv2_sensor_packets_roundtrip_and_check_payload_lengths() {
             .decode_matching::<MspSensorGps>(&mut bytes.as_slice())
             .collect::<Vec<_>>(),
         [Ok(gps)]
+    );
+}
+
+#[test]
+fn ardupilot_and_inav_osd_telemetry_layouts_roundtrip() {
+    use uf_msp::MspAnalog;
+    use uf_msp::MspBatteryState;
+    use uf_msp::MspRawGps;
+    use uf_msp::MspRawGpsDop;
+    use uf_msp::MspStatus;
+    use uf_msp::MspStatusExtended;
+
+    // Sample values laid out as in ArduPilot's AP_MSP_Telem_Backend and INAV's fc_msp.
+    let status = MspStatus {
+        cycle_time_us: 0,
+        i2c_error_count: 0,
+        sensors: 0,
+        flight_mode_flags: 1,
+        current_pid_profile_index: 0,
+        extended: None,
+    };
+    let mut ardu_status = status.clone();
+    let mut status_fields = MspStatusExtended::default();
+    status_fields.arming_disable_flags_count = 1;
+    status_fields.arming_disable_flags = 1;
+    ardu_status.extended = Some(status_fields);
+    let status_bytes = vec![0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+    let mut ardu_status_bytes = status_bytes.clone();
+    ardu_status_bytes.extend([0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]);
+
+    let gps = MspRawGps {
+        fix: 2,
+        satellites: 12,
+        latitude_e7: 123_456_789,
+        longitude_e7: -100,
+        altitude_m: 321,
+        ground_speed_cm_s: 1000,
+        ground_course_decidegrees: 1800,
+        dop: None,
+    };
+    let mut inav_gps = gps;
+    inav_gps.dop = Some(MspRawGpsDop {
+        dop_centi: 125,
+        extended: None,
+    });
+    let gps_bytes = vec![
+        2, 12, 0x15, 0xcd, 0x5b, 7, 0x9c, 0xff, 0xff, 0xff, 0x41, 1, 0xe8, 3, 8, 7,
+    ];
+    let mut inav_gps_bytes = gps_bytes.clone();
+    inav_gps_bytes.extend([125, 0]);
+
+    let analog = MspAnalog {
+        voltage_decivolts: 168,
+        consumed_mah: 500,
+        rssi: 900,
+        current_centiamps: -100,
+        voltage_centivolts: None,
+    };
+    let ardu_analog = MspAnalog {
+        voltage_centivolts: Some(1680),
+        ..analog
+    };
+    let analog_bytes = vec![168, 0xf4, 1, 0x84, 3, 0x9c, 0xff];
+    let mut ardu_analog_bytes = analog_bytes.clone();
+    ardu_analog_bytes.extend([0x90, 6]);
+    assert_packets_roundtrip_on_versions(
+        &[MspVersion::V1, MspVersion::V2],
+        &[
+            (MspMessage::Status(status), status_bytes),
+            (MspMessage::Status(ardu_status), ardu_status_bytes),
+            (MspMessage::RawGps(gps), gps_bytes),
+            (MspMessage::RawGps(inav_gps), inav_gps_bytes),
+            (
+                MspMessage::Attitude(MspAttitude {
+                    roll_decidegrees: -120,
+                    pitch_decidegrees: 45,
+                    yaw_degrees: 270,
+                }),
+                vec![0x88, 0xff, 45, 0, 14, 1],
+            ),
+            (
+                MspMessage::Altitude(MspAltitude {
+                    altitude_cm: -125,
+                    vario_cm_s: -30,
+                }),
+                vec![0x83, 0xff, 0xff, 0xff, 0xe2, 0xff],
+            ),
+            (MspMessage::Analog(analog), analog_bytes),
+            (MspMessage::Analog(ardu_analog), ardu_analog_bytes),
+            (
+                MspMessage::BatteryState(MspBatteryState {
+                    cell_count: 4,
+                    capacity_mah: 1500,
+                    voltage_decivolts: 168,
+                    consumed_mah: 500,
+                    current_centiamps: -100,
+                    state: 2,
+                    voltage_centivolts: Some(1680),
+                }),
+                vec![4, 0xdc, 5, 168, 0xf4, 1, 0x9c, 0xff, 2, 0x90, 6],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn osd_telemetry_firmware_layouts_decode_with_explicit_selection() {
+    use uf_msp::MspAltitudeWithBarometer;
+    use uf_msp::MspPx4RawGps;
+    use uf_msp::MspPx4Status;
+
+    uf_msp::msp_packet_enum! {
+        #[derive(Debug, PartialEq)]
+        enum Telemetry {
+            Status(MspPx4Status),
+            Gps(MspPx4RawGps),
+            Altitude(MspAltitudeWithBarometer),
+        }
+    }
+
+    let status = MspPx4Status {
+        cycle_time_us: 0,
+        i2c_error_count: 0,
+        sensors: 0,
+        flight_mode_flags: 1,
+        current_pid_profile_index: 0,
+        gyro_cycle_time: 500,
+    };
+    let gps = MspPx4RawGps {
+        fix: 2,
+        satellites: 12,
+        latitude_e7: 123_456_789,
+        longitude_e7: -100,
+        altitude_cm: -125,
+        speed_cm_s: 1000,
+        ground_course_centidegrees: 27_000,
+        hdop_centi: 0,
+    };
+    let altitude = MspAltitudeWithBarometer {
+        altitude_cm: -125,
+        vario_cm_s: -30,
+        barometer_altitude_cm: -1000,
+    };
+    let status_bytes = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xf4, 1];
+    let gps_bytes = [
+        2, 12, 0x15, 0xcd, 0x5b, 7, 0x9c, 0xff, 0xff, 0xff, 0x83, 0xff, 0xe8, 3, 0x78, 0x69, 0, 0,
+    ];
+    let altitude_bytes = [0x83, 0xff, 0xff, 0xff, 0xe2, 0xff, 0x18, 0xfc, 0xff, 0xff];
+    let mut buf = [0; 18];
+    assert_eq!(status.to_bytes(&mut buf), Ok(status_bytes.len()));
+    assert_eq!(buf.get(..status_bytes.len()).unwrap(), status_bytes);
+    assert_eq!(gps.to_bytes(&mut buf), Ok(gps_bytes.len()));
+    assert_eq!(buf, gps_bytes);
+    assert_eq!(altitude.to_bytes(&mut buf), Ok(altitude_bytes.len()));
+    assert_eq!(buf.get(..altitude_bytes.len()).unwrap(), altitude_bytes);
+    assert!(matches!(
+        MspAltitudeWithBarometer::try_from(altitude_bytes.get(..6).unwrap()),
+        Err(MspDecodeError::PayloadTooShort { required: 10, .. })
+    ));
+    assert_eq!(
+        MspAltitude::try_from(altitude_bytes.as_slice())
+            .unwrap()
+            .altitude_cm,
+        -125
+    );
+
+    let mut bytes = wire(MspVersion::V1, b'>', 101, &status_bytes);
+    bytes.extend(wire(MspVersion::V1, b'>', 106, &gps_bytes));
+    bytes.extend(wire(MspVersion::V1, b'>', 109, &altitude_bytes));
+    let mut parser = MspParser::<32>::new();
+    assert_eq!(
+        parser
+            .decode_matching::<Telemetry>(&mut bytes.as_slice())
+            .collect::<Vec<_>>(),
+        [
+            Ok(Telemetry::Status(status)),
+            Ok(Telemetry::Gps(gps)),
+            Ok(Telemetry::Altitude(altitude))
+        ]
     );
 }
 

@@ -444,6 +444,7 @@ impl MspStatusExtended {
 /// Supports both the classic 11-byte MultiWii/Cleanflight prefix and the modern
 /// Betaflight extended status fields (variable flight mode bitmask, arming disable flags,
 /// CPU temperature, and profile counts).
+/// Use [`MspPx4Status`] for the short PX4 layout with gyro cycle time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspStatus {
@@ -578,6 +579,50 @@ impl MspPayload for MspStatus {
                 }
             }
         }
+        Ok(writer.written())
+    }
+}
+
+/// PX4 OSD layout for `MSP_STATUS`, with a gyro cycle time after the common prefix.
+///
+/// Select this type when the sender is known to be PX4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct MspPx4Status {
+    pub cycle_time_us: u16,
+    pub i2c_error_count: u16,
+    pub sensors: u16,
+    pub flight_mode_flags: u32,
+    pub current_pid_profile_index: u8,
+    /// Gyro cycle time as transmitted. PX4 can send zero.
+    pub gyro_cycle_time: u16,
+}
+
+impl MspPayload for MspPx4Status {
+    const COMMAND_ID: u16 = MSP_STATUS;
+    const MIN_PAYLOAD_SIZE: usize = 13;
+
+    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
+        let mut reader =
+            PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
+        Ok(Self {
+            cycle_time_us: reader.read_u16()?,
+            i2c_error_count: reader.read_u16()?,
+            sensors: reader.read_u16()?,
+            flight_mode_flags: reader.read_u32()?,
+            current_pid_profile_index: reader.read_u8()?,
+            gyro_cycle_time: reader.read_u16()?,
+        })
+    }
+
+    fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+        let mut writer = PayloadWriter::with_min_size(buffer, Self::MIN_PAYLOAD_SIZE)?;
+        writer.write_u16(self.cycle_time_us)?;
+        writer.write_u16(self.i2c_error_count)?;
+        writer.write_u16(self.sensors)?;
+        writer.write_u32(self.flight_mode_flags)?;
+        writer.write_u8(self.current_pid_profile_index)?;
+        writer.write_u16(self.gyro_cycle_time)?;
         Ok(writer.written())
     }
 }

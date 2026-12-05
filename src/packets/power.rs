@@ -17,7 +17,7 @@ pub struct MspAnalog {
     /// Raw receiver signal strength.
     pub rssi: u16,
     pub current_centiamps: i16,
-    /// Higher-resolution voltage supplied by newer Betaflight firmware.
+    /// Higher-resolution voltage used by ArduPilot and newer Betaflight versions.
     pub voltage_centivolts: Option<u16>,
 }
 
@@ -60,7 +60,7 @@ impl MspPayload for MspAnalog {
     }
 }
 
-/// Betaflight battery status from `MSP_BATTERY_STATE`.
+/// Battery status from `MSP_BATTERY_STATE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspBatteryState {
@@ -72,7 +72,7 @@ pub struct MspBatteryState {
     pub current_centiamps: i16,
     /// Firmware battery status and alert code.
     pub state: u8,
-    /// Higher-resolution voltage supplied by newer Betaflight firmware.
+    /// Higher-resolution voltage, when supplied by the firmware.
     pub voltage_centivolts: Option<u16>,
 }
 
