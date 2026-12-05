@@ -444,6 +444,7 @@ impl MspSetOsdGeneralConfig {
 
 impl MspPayload for MspSetOsdConfig {
     const COMMAND_ID: u16 = MSP_SET_OSD_CONFIG;
+    const DIRECTION: MspDirection = MspDirection::Request;
     const MIN_PAYLOAD_SIZE: usize = 3;
 
     fn payload_size(&self) -> usize {

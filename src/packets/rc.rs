@@ -2,6 +2,7 @@ use core::mem::size_of_val;
 
 use crate::CapacityError;
 use crate::MspDecodeError;
+use crate::MspDirection;
 use crate::MspEncodeError;
 use crate::MspPayload;
 use crate::codec::PayloadReader;
@@ -151,6 +152,7 @@ impl MspSetRawRc {
 
 impl MspPayload for MspSetRawRc {
     const COMMAND_ID: u16 = MSP_SET_RAW_RC;
+    const DIRECTION: MspDirection = MspDirection::Request;
     const MIN_PAYLOAD_SIZE: usize = 0;
 
     fn payload_size(&self) -> usize {

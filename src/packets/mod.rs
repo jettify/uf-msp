@@ -42,6 +42,7 @@ pub use telemetry::MspRawGpsDop;
 pub use telemetry::MspRawGpsExtended;
 pub use telemetry::MspRawImu;
 
+use crate::MspDecode;
 use crate::MspDecodeError;
 use crate::MspDirection;
 use crate::MspEncodeError;
@@ -118,8 +119,10 @@ macro_rules! define_msp_messages {
     ) => {
         const _: () = {
             $(
-                $(assert!(<$request_payload as MspPayload>::COMMAND_ID == $command);)?
-                $($(assert!(<$response_payload as MspPayload>::COMMAND_ID == $command);)?)?
+                $(assert!(<$request_payload as MspPayload>::COMMAND_ID == $command);
+                  assert!(matches!(<$request_payload as MspPayload>::DIRECTION, MspDirection::Request));)?
+                $($(assert!(<$response_payload as MspPayload>::COMMAND_ID == $command);
+                    assert!(matches!(<$response_payload as MspPayload>::DIRECTION, MspDirection::Response));)?)?
             )+
         };
 
@@ -349,6 +352,28 @@ impl TryFrom<&[u8]> for MspPacket {
 }
 
 impl<const N: usize> MspParser<N> {
+    /// Decodes matching frames and skips unrelated frames.
+    ///
+    /// Matching payload errors and remote error replies are yielded as `Err`.
+    /// The iterator can continue after an error. Incomplete input is buffered
+    /// according to [`Self::next`]; create a new iterator for the next chunk.
+    /// Dropping the iterator early leaves the input cursor at the first
+    /// unconsumed byte.
+    pub fn decode_matching<T: MspDecode>(
+        &mut self,
+        input: &mut &[u8],
+    ) -> impl core::iter::FusedIterator<Item = Result<T, MspDecodeError>> {
+        core::iter::from_fn(move || {
+            while let Some(frame) = self.next(input) {
+                if let Some(result) = T::decode_frame(frame) {
+                    return Some(result);
+                }
+            }
+            None
+        })
+        .fuse()
+    }
+
     /// Consumes the next validated frame and decodes it into an owned packet.
     ///
     /// Use [`Self::next`] to read OSD settings replies and decode them with
@@ -417,3 +442,68 @@ impl<const N: usize> Iterator for MspPackets<'_, '_, N> {
 }
 
 impl<const N: usize> core::iter::FusedIterator for MspPackets<'_, '_, N> {}
+
+/// Defines an enum and implements [`MspDecode`] for its payload variants.
+///
+/// Each variant wraps one [`MspPayload`]. Variants may share a command ID
+/// when their directions differ. Variants can have doc comments and attributes.
+/// Apply conditional compilation attributes to the macro invocation to gate
+/// the enum and its implementation together.
+///
+/// ```compile_fail
+/// uf_msp::msp_packet_enum! {
+///     enum DuplicatePackets {
+///         First(uf_msp::MspAttitude),
+///         Second(uf_msp::MspAttitude),
+///     }
+/// }
+/// ```
+#[macro_export]
+macro_rules! msp_packet_enum {
+    (
+        $(#[$attr:meta])*
+        $vis:vis enum $name:ident {
+            $($(#[$variant_attr:meta])* $variant:ident($payload:ty)),+ $(,)?
+        }
+    ) => {
+        $(#[$attr])*
+        $vis enum $name {
+            $($(#[$variant_attr])* $variant($payload)),+
+        }
+
+        impl $crate::MspDecode for $name {
+            fn decode_frame(
+                frame: $crate::MspFrame<'_>,
+            ) -> ::core::option::Option<::core::result::Result<Self, $crate::MspDecodeError>> {
+                const _: () = {
+                    let mut variants: &[(u16, u8)] = &[
+                        $((
+                            <$payload as $crate::MspPayload>::COMMAND_ID,
+                            <$payload as $crate::MspPayload>::DIRECTION as u8,
+                        )),+
+                    ];
+                    while let [first, remaining @ ..] = variants {
+                        let mut others = remaining;
+                        while let [other, rest @ ..] = others {
+                            ::core::assert!(
+                                first.0 != other.0 || first.1 != other.1,
+                                "msp_packet_enum!: duplicate command and direction",
+                            );
+                            others = rest;
+                        }
+                        variants = remaining;
+                    }
+                };
+
+                $(
+                    if let ::core::option::Option::Some(result) =
+                        <$payload as $crate::MspDecode>::decode_frame(frame)
+                    {
+                        return ::core::option::Option::Some(result.map(Self::$variant));
+                    }
+                )+
+                ::core::option::Option::None
+            }
+        }
+    };
+}

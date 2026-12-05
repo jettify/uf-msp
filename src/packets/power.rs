@@ -1,4 +1,5 @@
 use crate::MspDecodeError;
+use crate::MspDirection;
 use crate::MspEncodeError;
 use crate::MspPayload;
 use crate::codec::PayloadReader;
@@ -128,6 +129,7 @@ pub struct MspBatteryProfileRequest {
 
 impl MspPayload for MspBatteryProfileRequest {
     const COMMAND_ID: u16 = MSP2_BATTERY_PROFILE;
+    const DIRECTION: MspDirection = MspDirection::Request;
     const MIN_PAYLOAD_SIZE: usize = 0;
 
     fn payload_size(&self) -> usize {

@@ -1955,3 +1955,82 @@ fn rx_map_decodes_and_encodes_betaflight_input_indexes() {
         Err(MspDecodeError::PayloadTooShort { .. })
     ));
 }
+
+uf_msp::msp_packet_enum! {
+    #[derive(Debug, PartialEq, Eq)]
+    pub enum SelectedPacket {
+        RebootRequest(uf_msp::MspRebootRequest),
+        RebootResponse(uf_msp::MspRebootResponse),
+        Attitude(MspAttitude),
+    }
+}
+
+#[test]
+fn decode_matching_dispatches_shared_commands_and_continues_after_errors() {
+    use uf_msp::commands::MSP_REBOOT;
+
+    let version = MspVersion::V1;
+    let stream = [
+        wire(version, b'!', 200, &[]),
+        wire(version, b'<', MSP_ATTITUDE, &[]),
+        wire(version, b'<', MSP_REBOOT, &[0]),
+        wire(version, b'>', MSP_REBOOT, &[]),
+        wire(version, b'!', MSP_REBOOT, &[]),
+        wire(version, b'>', MSP_REBOOT, &[0]),
+        wire(version, b'>', MSP_ATTITUDE, &[1, 0, 2, 0, 3, 0]),
+    ]
+    .concat();
+
+    let expected = [
+        Ok(SelectedPacket::RebootRequest(uf_msp::MspRebootRequest {
+            mode: Some(0),
+        })),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_REBOOT,
+            required: 1,
+            actual: 0,
+        }),
+        Err(MspDecodeError::RemoteError {
+            command_id: MSP_REBOOT,
+        }),
+        Ok(SelectedPacket::RebootResponse(uf_msp::MspRebootResponse {
+            mode: 0,
+            msc_ready: None,
+        })),
+        Ok(SelectedPacket::Attitude(MspAttitude {
+            roll_decidegrees: 1,
+            pitch_decidegrees: 2,
+            yaw_degrees: 3,
+        })),
+    ];
+
+    for split in 0..=stream.len() {
+        let mut parser = MspParser::<64>::new();
+        let (mut first, mut second) = stream.split_at(split);
+        let mut results: Vec<_> = parser
+            .decode_matching::<SelectedPacket>(&mut first)
+            .collect();
+        results.extend(parser.decode_matching::<SelectedPacket>(&mut second));
+        assert_eq!(results, expected);
+    }
+}
+
+#[test]
+fn decode_matching_single_payload_preserves_cursor_on_early_drop() {
+    let request = wire(MspVersion::V1, b'<', MSP_ATTITUDE, &[]);
+    let reply = wire(MspVersion::V1, b'>', MSP_ATTITUDE, &[1, 0, 2, 0, 3, 0]);
+    let stream = [request.as_slice(), reply.as_slice(), reply.as_slice()].concat();
+    let mut input = stream.as_slice();
+    let mut parser = MspParser::<64>::new();
+
+    let decoded = parser.decode_matching::<MspAttitude>(&mut input).next();
+    assert_eq!(
+        decoded,
+        Some(Ok(MspAttitude {
+            roll_decidegrees: 1,
+            pitch_decidegrees: 2,
+            yaw_degrees: 3,
+        }))
+    );
+    assert_eq!(input, reply);
+}

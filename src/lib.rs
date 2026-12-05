@@ -9,6 +9,7 @@ mod error;
 mod packets;
 mod parser;
 
+pub use codec::MspDecode;
 pub use codec::MspPayload;
 pub use codec::write_packet_to_buffer;
 pub use codec::write_raw_frame_to_buffer;

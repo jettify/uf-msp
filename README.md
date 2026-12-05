@@ -42,6 +42,41 @@ fn main() {
 }
 ```
 
+### Decode selected packets
+
+Use `decode_matching::<MspAttitude>()` for a single payload type, or define
+an enum with `msp_packet_enum!` to receive several types in one loop.
+The iterator skips unrelated frames and yields decode errors for matching
+frames.
+
+```rust
+use uf_msp::MspAttitude;
+use uf_msp::MspParser;
+use uf_msp::MspRc;
+
+uf_msp::msp_packet_enum! {
+    #[derive(Debug)]
+    enum FlightPacket {
+        /// Received RC channel values.
+        Rc(MspRc),
+        /// Reported roll, pitch, and yaw.
+        Attitude(MspAttitude),
+    }
+}
+
+let mut input: &[u8] = b"$M>\x06\x6c\x01\x00\x02\x00\x03\x00\x6a";
+let mut parser = MspParser::<64>::new();
+for result in parser.decode_matching::<FlightPacket>(&mut input) {
+    match result {
+        Ok(packet) => println!("{packet:?}"),
+        Err(error) => eprintln!("{error}"),
+    }
+}
+```
+
+For an OSD-only stream, use `decode_matching::<MspOsdConfig>()`. Adding
+`MspOsdConfig` to a custom enum increases the size of every value of that enum.
+
 ### Decode an OSD settings reply
 
 Run `cargo run --example osd` to decode a sample `MSP_OSD_CONFIG` reply

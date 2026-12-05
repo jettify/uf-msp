@@ -1,6 +1,7 @@
 use crate::MspDecodeError;
 use crate::MspDirection;
 use crate::MspEncodeError;
+use crate::MspFrame;
 use crate::MspVersion;
 use crate::constants::CRC_LEN;
 use crate::constants::PREAMBLE_LEN;
@@ -19,6 +20,12 @@ use crate::crc8_dvbs2_slice;
 pub trait MspPayload: Sized {
     /// MSP command ID for this payload.
     const COMMAND_ID: u16;
+
+    /// Wire direction used when matching incoming frames for this payload.
+    ///
+    /// Defaults to [`MspDirection::Response`]. Request payloads should specify
+    /// [`MspDirection::Request`].
+    const DIRECTION: MspDirection = MspDirection::Response;
 
     /// Minimum expected length of the payload in bytes.
     const MIN_PAYLOAD_SIZE: usize;
@@ -45,6 +52,29 @@ pub trait MspPayload: Sized {
     /// [`Self::payload_size`] bytes, or [`MspEncodeError::InvalidPayload`] if the
     /// payload fields cannot be represented by the command's wire layout.
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError>;
+}
+
+/// Decodes selected MSP frames into an owned value.
+pub trait MspDecode: Sized {
+    /// Returns `None` for an unrelated frame, or the decode result for a matching frame.
+    ///
+    /// A matching remote error frame yields [`MspDecodeError::RemoteError`].
+    fn decode_frame(frame: MspFrame<'_>) -> Option<Result<Self, MspDecodeError>>;
+}
+
+impl<T: MspPayload> MspDecode for T {
+    fn decode_frame(frame: MspFrame<'_>) -> Option<Result<Self, MspDecodeError>> {
+        let command_id = frame.command_id();
+        if command_id != T::COMMAND_ID {
+            return None;
+        }
+
+        match frame.direction() {
+            MspDirection::Error => Some(Err(MspDecodeError::RemoteError { command_id })),
+            direction if direction == T::DIRECTION => Some(T::from_bytes(frame.payload())),
+            _ => None,
+        }
+    }
 }
 
 /// Sequential zero-copy reader for decoding little-endian MSP payload fields.

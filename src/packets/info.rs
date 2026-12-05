@@ -1,5 +1,6 @@
 use crate::CapacityError;
 use crate::MspDecodeError;
+use crate::MspDirection;
 use crate::MspEncodeError;
 use crate::MspPayload;
 use crate::codec::PayloadReader;
@@ -269,6 +270,7 @@ impl MspSetName {
 
 impl MspPayload for MspSetName {
     const COMMAND_ID: u16 = MSP_SET_NAME;
+    const DIRECTION: MspDirection = MspDirection::Request;
     const MIN_PAYLOAD_SIZE: usize = 0;
 
     fn payload_size(&self) -> usize {
@@ -590,6 +592,7 @@ pub struct MspRebootRequest {
 
 impl MspPayload for MspRebootRequest {
     const COMMAND_ID: u16 = MSP_REBOOT;
+    const DIRECTION: MspDirection = MspDirection::Request;
     const MIN_PAYLOAD_SIZE: usize = 0;
 
     fn payload_size(&self) -> usize {
