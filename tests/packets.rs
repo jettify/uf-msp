@@ -569,6 +569,8 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MSP_ATTITUDE_QUATERNION, 167);
     assert_eq!(MSP_PITOT, 170);
     assert_eq!(MSP_OSD_VIDEO_CONFIG, 180);
+    assert_eq!(MSP_DISPLAYPORT, 182);
+    assert_eq!(MSP_SET_OSD_CANVAS, 188);
     assert_eq!(MSP_OSD_CANVAS, 189);
     assert_eq!(MSP_SET_RAW_RC, 200);
     assert_eq!(MSP_SET_PID, 202);
@@ -775,6 +777,11 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<MspAttitude>();
     assert_defmt_format::<MspRawImu>();
     assert_defmt_format::<MspAltitude>();
+    assert_defmt_format::<uf_msp::MspDisplayPort>();
+    assert_defmt_format::<uf_msp::MspDisplayPortWriteString>();
+    assert_defmt_format::<uf_msp::MspDisplayPortWriteStringRef<'static>>();
+    assert_defmt_format::<uf_msp::MspSetOsdCanvas>();
+    assert_defmt_format::<uf_msp::MspOsdCanvas>();
     assert_defmt_format::<uf_msp::MspAltitudeWithBarometer>();
     assert_defmt_format::<uf_msp::MspPx4RawGps>();
     assert_defmt_format::<uf_msp::MspPx4Status>();
@@ -1598,15 +1605,15 @@ fn mspv2_sensor_packets_roundtrip_and_check_payload_lengths() {
         horizontal_position_accuracy_cm: 258,
         vertical_position_accuracy_cm: 772,
         horizontal_velocity_accuracy_cm_s: 1286,
-        hdop: 155,
-        longitude: -100,
-        latitude: 0x1122_3344,
+        hdop_centi: 155,
+        longitude_e7: -100,
+        latitude_e7: 0x1122_3344,
         msl_altitude_cm: -256,
         velocity_north_cm_s: 1000,
         velocity_east_cm_s: -500,
         velocity_down_cm_s: 250,
-        ground_course_cdeg: 9000,
-        true_yaw_cdeg: 0xffff,
+        ground_course_centidegrees: 9000,
+        true_yaw_centidegrees: 0xffff,
         year: 2026,
         month: 12,
         day: 4,
@@ -1846,6 +1853,181 @@ fn osd_telemetry_firmware_layouts_decode_with_explicit_selection() {
             Ok(Telemetry::Altitude(altitude))
         ]
     );
+}
+
+#[test]
+fn displayport_operations_and_canvas_negotiation_roundtrip() {
+    use uf_msp::MspDisplayPort;
+    use uf_msp::MspDisplayPortWriteString;
+    use uf_msp::MspOsdCanvas;
+    use uf_msp::MspSetOsdCanvas;
+
+    assert_packets_roundtrip(&[
+        (MspMessage::DisplayPort(MspDisplayPort::Heartbeat), vec![0]),
+        (MspMessage::DisplayPort(MspDisplayPort::Release), vec![1]),
+        (
+            MspMessage::DisplayPort(MspDisplayPort::ClearScreen),
+            vec![2],
+        ),
+        (
+            MspMessage::DisplayPort(MspDisplayPort::WriteString(
+                MspDisplayPortWriteString::new(2, 9, 0x43, &[b'A', 0xf8]).unwrap(),
+            )),
+            vec![3, 2, 9, 0x43, b'A', 0xf8],
+        ),
+        (
+            MspMessage::DisplayPort(MspDisplayPort::WriteString(
+                MspDisplayPortWriteString::new(2, 9, 0x43, &[b'A', 0xf8, 0]).unwrap(),
+            )),
+            vec![3, 2, 9, 0x43, b'A', 0xf8, 0],
+        ),
+        (MspMessage::DisplayPort(MspDisplayPort::DrawScreen), vec![4]),
+        (
+            MspMessage::DisplayPort(MspDisplayPort::SetOptions {
+                font: 0,
+                resolution: 3,
+            }),
+            vec![5, 0, 3],
+        ),
+        (
+            MspMessage::DisplayPort(MspDisplayPort::SystemElement {
+                row: 4,
+                column: 9,
+                element: 2,
+            }),
+            vec![6, 4, 9, 2],
+        ),
+        (
+            MspMessage::SetOsdCanvas(MspSetOsdCanvas {
+                columns: 50,
+                rows: 18,
+            }),
+            vec![50, 18],
+        ),
+        (MspMessage::SetOsdCanvasResponse, vec![]),
+        (MspMessage::OsdCanvasRequest, vec![]),
+        (
+            MspMessage::OsdCanvas(MspOsdCanvas {
+                columns: 50,
+                rows: 18,
+            }),
+            vec![50, 18],
+        ),
+    ]);
+}
+
+#[test]
+fn displayport_detects_invalid_payloads_and_filters_directions() {
+    use uf_msp::MAX_DISPLAYPORT_GLYPHS;
+    use uf_msp::MspDisplayPort;
+    use uf_msp::MspDisplayPortWriteString;
+    use uf_msp::MspOsdCanvas;
+    use uf_msp::MspSetOsdCanvas;
+    use uf_msp::commands::MSP_DISPLAYPORT;
+
+    for payload in [&[][..], &[3, 2, 9], &[5, 0], &[6, 4, 9]] {
+        assert!(matches!(
+            MspDisplayPort::try_from(payload),
+            Err(MspDecodeError::PayloadTooShort {
+                command_id: MSP_DISPLAYPORT,
+                ..
+            })
+        ));
+    }
+    assert!(matches!(
+        MspSetOsdCanvas::from_bytes(&[50]),
+        Err(MspDecodeError::PayloadTooShort { .. })
+    ));
+    assert!(matches!(
+        MspOsdCanvas::from_bytes(&[50]),
+        Err(MspDecodeError::PayloadTooShort { .. })
+    ));
+    assert_eq!(
+        MspDisplayPort::from_bytes(&[0xfe]),
+        Err(MspDecodeError::InvalidPayload {
+            command_id: MSP_DISPLAYPORT
+        })
+    );
+    for last_byte in [0, 0xf8] {
+        let mut glyphs = vec![0xf8; MAX_DISPLAYPORT_GLYPHS - 1];
+        glyphs.push(last_byte);
+        let mut payload = vec![3, 2, 9, 0x43];
+        payload.extend_from_slice(&glyphs);
+        let write = MspDisplayPortWriteString::new(2, 9, 0x43, &glyphs).unwrap();
+        assert_eq!(write.glyph_bytes(), glyphs);
+        assert_eq!(
+            MspDisplayPort::from_bytes(&payload),
+            Ok(MspDisplayPort::WriteString(write))
+        );
+        payload.push(last_byte);
+        assert_eq!(
+            MspDisplayPort::from_bytes(&payload),
+            Err(MspDecodeError::CapacityExceeded {
+                command_id: MSP_DISPLAYPORT,
+                capacity: MAX_DISPLAYPORT_GLYPHS,
+                requested: MAX_DISPLAYPORT_GLYPHS + 1,
+            })
+        );
+        glyphs.push(last_byte);
+        assert_eq!(
+            MspDisplayPortWriteString::new(2, 9, 0x43, &glyphs),
+            Err(uf_msp::CapacityError::new(
+                MAX_DISPLAYPORT_GLYPHS,
+                MAX_DISPLAYPORT_GLYPHS + 1
+            ))
+        );
+    }
+
+    let mut bytes = wire(MspVersion::V1, b'<', MSP_DISPLAYPORT, &[2]);
+    assert_eq!(
+        MspPacket::from_frame_bytes(&bytes),
+        Err(MspDecodeError::UnsupportedCommand {
+            command_id: MSP_DISPLAYPORT
+        }
+        .into())
+    );
+    bytes.extend(wire(MspVersion::V1, b'>', MSP_DISPLAYPORT, &[4]));
+    assert_eq!(
+        MspParser::<64>::new()
+            .decode_matching::<MspDisplayPort>(&mut bytes.as_slice())
+            .collect::<Vec<_>>(),
+        [Ok(MspDisplayPort::DrawScreen)]
+    );
+}
+
+#[test]
+fn displayport_borrows_wide_glyph_writes_from_the_parser() {
+    use uf_msp::MspDisplayPortWriteStringRef;
+    use uf_msp::commands::MSP_DISPLAYPORT;
+
+    let mut bytes = wire(MspVersion::V1, b'>', MSP_DISPLAYPORT, &[2]);
+    let mut payload = vec![3, 2, 0, 0x43];
+    payload.extend([0xf8; 60]);
+    payload.push(0);
+    bytes.extend(wire(MspVersion::V1, b'>', MSP_DISPLAYPORT, &payload));
+
+    let mut input = bytes.as_slice();
+    let mut parser = MspParser::<80>::new();
+    assert_eq!(
+        MspDisplayPortWriteStringRef::decode_frame(parser.next(&mut input).unwrap()),
+        None
+    );
+    let frame = parser.next(&mut input).unwrap();
+    let write = MspDisplayPortWriteStringRef::decode_frame(frame)
+        .unwrap()
+        .unwrap();
+    assert_eq!((write.row, write.column, write.attributes), (2, 0, 0x43));
+    let glyphs = frame.payload().get(4..).unwrap();
+    assert_eq!(write.glyph_bytes(), payload.get(4..).unwrap());
+    assert_eq!(write.glyph_bytes().as_ptr(), glyphs.as_ptr());
+    assert!(input.is_empty());
+
+    let short = wire(MspVersion::V1, b'>', MSP_DISPLAYPORT, &[3, 2, 0]);
+    let short_frame = MspFrame::try_from(short.as_slice()).unwrap();
+    assert!(matches!(
+        MspDisplayPortWriteStringRef::decode_frame(short_frame),
+        Some(Err(MspDecodeError::PayloadTooShort { .. }))
+    ));
 }
 
 fn assert_packets_roundtrip(cases: &[(MspMessage, Vec<u8>)]) {

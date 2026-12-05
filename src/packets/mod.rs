@@ -1,4 +1,5 @@
 mod backpack;
+mod displayport;
 mod info;
 mod osd;
 mod passthrough;
@@ -12,6 +13,12 @@ pub use backpack::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
 pub use backpack::MspBackpackSetHeadTracking;
 pub use backpack::MspBackpackSetPtr;
 pub use backpack::MspBackpackSetRecordingState;
+pub use displayport::MAX_DISPLAYPORT_GLYPHS;
+pub use displayport::MspDisplayPort;
+pub use displayport::MspDisplayPortWriteString;
+pub use displayport::MspDisplayPortWriteStringRef;
+pub use displayport::MspOsdCanvas;
+pub use displayport::MspSetOsdCanvas;
 pub use info::MAX_CRAFT_NAME_LEN;
 pub use info::MAX_FLIGHT_MODE_EXT_BYTES;
 pub use info::MspApiVersion;
@@ -83,6 +90,7 @@ use crate::commands::MSP_ATTITUDE;
 use crate::commands::MSP_BATTERY_STATE;
 use crate::commands::MSP_BOARD_INFO;
 use crate::commands::MSP_COMP_GPS;
+use crate::commands::MSP_DISPLAYPORT;
 use crate::commands::MSP_EEPROM_WRITE;
 use crate::commands::MSP_ELRS_BACKPACK_SET_HEAD_TRACKING;
 use crate::commands::MSP_ELRS_BACKPACK_SET_PTR;
@@ -91,6 +99,7 @@ use crate::commands::MSP_FC_VARIANT;
 use crate::commands::MSP_FC_VERSION;
 use crate::commands::MSP_FEATURE_CONFIG;
 use crate::commands::MSP_NAME;
+use crate::commands::MSP_OSD_CANVAS;
 use crate::commands::MSP_OSD_CONFIG;
 use crate::commands::MSP_RAW_GPS;
 use crate::commands::MSP_RAW_IMU;
@@ -98,6 +107,7 @@ use crate::commands::MSP_RC;
 use crate::commands::MSP_REBOOT;
 use crate::commands::MSP_RX_MAP;
 use crate::commands::MSP_SET_NAME;
+use crate::commands::MSP_SET_OSD_CANVAS;
 use crate::commands::MSP_SET_OSD_CONFIG;
 use crate::commands::MSP_SET_PASSTHROUGH;
 use crate::commands::MSP_SET_RAW_RC;
@@ -141,27 +151,27 @@ macro_rules! impl_try_from_bytes {
     };
 }
 
-// Each row declares a request and an optional response. A variant without a type has an empty payload.
+// Each row declares the supported directions. A variant without a type has an empty payload.
 macro_rules! define_msp_messages {
     (
         $(
             $command:ident => (
-                $request:ident $(($request_payload:ty))?
+                $($request:ident $(($request_payload:ty))?)?
                 $(, $response:ident $(($response_payload:ty))?)?
             )
         ),+ $(,)?
     ) => {
         const _: () = {
             $(
-                $(assert!(<$request_payload as MspPayload>::COMMAND_ID == $command);
-                  assert!(matches!(<$request_payload as MspPayload>::DIRECTION, MspDirection::Request));)?
+                $($(assert!(<$request_payload as MspPayload>::COMMAND_ID == $command);
+                    assert!(matches!(<$request_payload as MspPayload>::DIRECTION, MspDirection::Request));)?)?
                 $($(assert!(<$response_payload as MspPayload>::COMMAND_ID == $command);
                     assert!(matches!(<$response_payload as MspPayload>::DIRECTION, MspDirection::Response));)?)?
             )+
         };
 
         $(
-            $(impl_try_from_bytes!($request_payload);)?
+            $($(impl_try_from_bytes!($request_payload);)?)?
             $($(impl_try_from_bytes!($response_payload);)?)?
         )+
 
@@ -171,7 +181,7 @@ macro_rules! define_msp_messages {
         #[non_exhaustive]
         pub enum MspMessage {
             $(
-                $request $(($request_payload))?,
+                $($request $(($request_payload))?,)?
                 $($response $(($response_payload))?,)?
             )+
         }
@@ -182,7 +192,7 @@ macro_rules! define_msp_messages {
             pub const fn command_id(&self) -> u16 {
                 match self {
                     $(
-                        define_msp_messages!(@pattern $request $(($request_payload))?, _) => $command,
+                        $(define_msp_messages!(@pattern $request $(($request_payload))?, _) => $command,)?
                         $(define_msp_messages!(@pattern $response $(($response_payload))?, _) => $command,)?
                     )+
                 }
@@ -193,9 +203,9 @@ macro_rules! define_msp_messages {
             pub const fn direction(&self) -> MspDirection {
                 match self {
                     $(
-                        define_msp_messages!(@pattern $request $(($request_payload))?, _) => {
+                        $(define_msp_messages!(@pattern $request $(($request_payload))?, _) => {
                             MspDirection::Request
-                        }
+                        })?
                         $(define_msp_messages!(@pattern $response $(($response_payload))?, _) => {
                             MspDirection::Response
                         })?
@@ -212,12 +222,12 @@ macro_rules! define_msp_messages {
                 let direction = self.direction();
                 match self {
                     $(
-                        define_msp_messages!(@pattern $request $(($request_payload))?, payload) => {
+                        $(define_msp_messages!(@pattern $request $(($request_payload))?, payload) => {
                             define_msp_messages!(
                                 @encode buffer, version, direction, flags, $command
                                 $(, payload: $request_payload)?
                             )
-                        }
+                        })?
                         $(define_msp_messages!(@pattern $response $(($response_payload))?, payload) => {
                             define_msp_messages!(
                                 @encode buffer, version, direction, flags, $command
@@ -239,9 +249,11 @@ macro_rules! define_msp_messages {
                         $command => decode_command(
                             command_id,
                             direction,
-                            || define_msp_messages!(@decode payload, $request $(($request_payload))?),
                             || define_msp_messages!(
-                                @decode_response command_id, payload $(, $response $(($response_payload))?)?
+                                @decode_direction command_id, payload $(, $request $(($request_payload))?)?
+                            ),
+                            || define_msp_messages!(
+                                @decode_direction command_id, payload $(, $response $(($response_payload))?)?
                             ),
                         ),
                     )+
@@ -274,10 +286,10 @@ macro_rules! define_msp_messages {
         <$ty as MspPayload>::from_bytes($payload).map(Self::$variant)
     };
 
-    (@decode_response $command_id:ident, $payload:ident) => {
+    (@decode_direction $command_id:ident, $payload:ident) => {
         Err(MspDecodeError::UnsupportedCommand { command_id: $command_id })
     };
-    (@decode_response $command_id:ident, $payload:ident, $variant:ident $(($ty:ty))?) => {
+    (@decode_direction $command_id:ident, $payload:ident, $variant:ident $(($ty:ty))?) => {
         define_msp_messages!(@decode $payload, $variant $(($ty))?)
     };
 }
@@ -311,6 +323,9 @@ define_msp_messages! {
     MSP_ELRS_BACKPACK_SET_RECORDING_STATE => (BackpackSetRecordingState(MspBackpackSetRecordingState)),
     MSP_OSD_CONFIG       => (OsdConfigRequest),
     MSP_SET_OSD_CONFIG   => (SetOsdConfig(MspSetOsdConfig), SetOsdConfigResponse),
+    MSP_DISPLAYPORT      => (, DisplayPort(MspDisplayPort)),
+    MSP_SET_OSD_CANVAS   => (SetOsdCanvas(MspSetOsdCanvas), SetOsdCanvasResponse),
+    MSP_OSD_CANVAS       => (OsdCanvasRequest, OsdCanvas(MspOsdCanvas)),
     MSP_SET_NAME         => (SetName(MspSetName), SetNameResponse),
     MSP_SET_RAW_RC       => (SetRawRc(MspSetRawRc), SetRawRcResponse),
     MSP_SET_PASSTHROUGH  => (SetPassthroughRequest(MspSetPassthroughRequest), SetPassthroughResponse(MspSetPassthroughResponse)),

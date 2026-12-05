@@ -93,20 +93,20 @@ pub struct MspSensorGps {
     pub vertical_position_accuracy_cm: u16,
     pub horizontal_velocity_accuracy_cm_s: u16,
     /// Horizontal dilution of precision multiplied by 100.
-    pub hdop: u16,
+    pub hdop_centi: u16,
     /// Longitude in degrees multiplied by 10⁷.
-    pub longitude: i32,
+    pub longitude_e7: i32,
     /// Latitude in degrees multiplied by 10⁷.
-    pub latitude: i32,
+    pub latitude_e7: i32,
     /// Altitude above mean sea level in centimeters.
     pub msl_altitude_cm: i32,
     pub velocity_north_cm_s: i32,
     pub velocity_east_cm_s: i32,
     pub velocity_down_cm_s: i32,
     /// Course over ground in centidegrees.
-    pub ground_course_cdeg: u16,
+    pub ground_course_centidegrees: u16,
     /// True yaw in centidegrees, or `0xFFFF` when unavailable.
-    pub true_yaw_cdeg: u16,
+    pub true_yaw_centidegrees: u16,
     /// Calendar year as reported by the sensor.
     pub year: u16,
     /// Calendar month as reported by the sensor.
@@ -134,15 +134,15 @@ impl MspPayload for MspSensorGps {
             horizontal_position_accuracy_cm: reader.read_u16()?,
             vertical_position_accuracy_cm: reader.read_u16()?,
             horizontal_velocity_accuracy_cm_s: reader.read_u16()?,
-            hdop: reader.read_u16()?,
-            longitude: reader.read_i32()?,
-            latitude: reader.read_i32()?,
+            hdop_centi: reader.read_u16()?,
+            longitude_e7: reader.read_i32()?,
+            latitude_e7: reader.read_i32()?,
             msl_altitude_cm: reader.read_i32()?,
             velocity_north_cm_s: reader.read_i32()?,
             velocity_east_cm_s: reader.read_i32()?,
             velocity_down_cm_s: reader.read_i32()?,
-            ground_course_cdeg: reader.read_u16()?,
-            true_yaw_cdeg: reader.read_u16()?,
+            ground_course_centidegrees: reader.read_u16()?,
+            true_yaw_centidegrees: reader.read_u16()?,
             year: reader.read_u16()?,
             month: reader.read_u8()?,
             day: reader.read_u8()?,
@@ -162,15 +162,15 @@ impl MspPayload for MspSensorGps {
         writer.write_u16(self.horizontal_position_accuracy_cm)?;
         writer.write_u16(self.vertical_position_accuracy_cm)?;
         writer.write_u16(self.horizontal_velocity_accuracy_cm_s)?;
-        writer.write_u16(self.hdop)?;
-        writer.write_i32(self.longitude)?;
-        writer.write_i32(self.latitude)?;
+        writer.write_u16(self.hdop_centi)?;
+        writer.write_i32(self.longitude_e7)?;
+        writer.write_i32(self.latitude_e7)?;
         writer.write_i32(self.msl_altitude_cm)?;
         writer.write_i32(self.velocity_north_cm_s)?;
         writer.write_i32(self.velocity_east_cm_s)?;
         writer.write_i32(self.velocity_down_cm_s)?;
-        writer.write_u16(self.ground_course_cdeg)?;
-        writer.write_u16(self.true_yaw_cdeg)?;
+        writer.write_u16(self.ground_course_centidegrees)?;
+        writer.write_u16(self.true_yaw_centidegrees)?;
         writer.write_u16(self.year)?;
         writer.write_u8(self.month)?;
         writer.write_u8(self.day)?;

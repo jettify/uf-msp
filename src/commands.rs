@@ -136,13 +136,16 @@ pub const MSP_PITOT: u16 = 170;
 // OSD specific commands (180-189)
 pub const MSP_OSD_VIDEO_CONFIG: u16 = 180;
 pub const MSP_SET_OSD_VIDEO_CONFIG: u16 = 181;
+/// Command ID for drawing and setup operations sent to an MSP DisplayPort device.
 pub const MSP_DISPLAYPORT: u16 = 182;
 pub const MSP_COPY_PROFILE: u16 = 183;
 pub const MSP_BEEPER_CONFIG: u16 = 184;
 pub const MSP_SET_BEEPER_CONFIG: u16 = 185;
 pub const MSP_SET_TX_INFO: u16 = 186;
 pub const MSP_TX_INFO: u16 = 187;
+/// Command ID for advertising the available OSD canvas size to the controller.
 pub const MSP_SET_OSD_CANVAS: u16 = 188;
+/// Command ID for polling or reporting the OSD canvas size.
 pub const MSP_OSD_CANVAS: u16 = 189;
 
 // Set commands (200-228)
