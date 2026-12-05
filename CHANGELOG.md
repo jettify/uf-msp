@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/jettify/uf-msp/compare/v0.1.0...v0.2.0) - 2026-12-05
+
+### Added
+
+- Replaced MspMessage, MspPacket, and MspParser::next_packet with typed payload selection
+- OSD canvacs packets.
+- Sensor packets.
+- Backpack and Vtx packets.
+- Passthrought packet.
+- [**breaking**] Drop packets iterator since explicit packet selecton macro can be used.
+- Add support for decoding selected only packets.
+- Add osd packket example.
+- OSD packets.
+- betaflight cli demo.
+- Board ifo and rx map for demo.
+- Address more strict linters.
+
+### Other
+
+- Refactor tests.
+- Packets for telemetry driven osd.
+
 ## [0.1.0](https://github.com/jettify/uf-msp/releases/tag/v0.1.0) - 2026-11-22
 
 ### Added
