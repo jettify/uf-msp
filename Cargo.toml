@@ -29,6 +29,10 @@ name = "simple"
 path = "examples/local_simple.rs"
 
 [[example]]
+name = "osd"
+path = "examples/local_osd.rs"
+
+[[example]]
 name = "raw"
 path = "examples/local_raw.rs"
 test = false

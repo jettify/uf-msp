@@ -42,7 +42,8 @@ pub trait MspPayload: Sized {
     /// # Errors
     ///
     /// Returns [`MspEncodeError::BufferTooSmall`] if `buffer` has fewer than
-    /// [`Self::payload_size`] bytes.
+    /// [`Self::payload_size`] bytes, or [`MspEncodeError::InvalidPayload`] if the
+    /// payload fields cannot be represented by the command's wire layout.
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError>;
 }
 
@@ -672,7 +673,8 @@ fn encode_frame_with(
 ///
 /// Returns [`MspEncodeError::BufferTooSmall`] if `buffer` cannot hold the complete frame,
 /// [`MspEncodeError::InvalidV1Command`] if `version` is [`MspVersion::V1`] and `P::COMMAND_ID >= 255`,
-/// or [`MspEncodeError::PayloadTooLarge`] if `payload.payload_size()` exceeds the wire limit.
+/// [`MspEncodeError::PayloadTooLarge`] if `payload.payload_size()` exceeds the wire limit,
+/// or [`MspEncodeError::InvalidPayload`] if `payload` cannot be represented on the wire.
 pub fn write_packet_to_buffer<P: MspPayload>(
     buffer: &mut [u8],
     version: MspVersion,

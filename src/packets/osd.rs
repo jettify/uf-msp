@@ -388,7 +388,12 @@ impl MspSetOsdGeneralConfig {
         .sum()
     }
 
-    fn write_to(&self, writer: &mut PayloadWriter<'_>) -> Result<(), MspEncodeError> {
+    fn validate(&self) -> Result<(), MspEncodeError> {
+        // Betaflight decodes optional trailing fields using `remaining_len() >= N` checks, so:
+        // - `profile_index` + `stick_overlay_mode` (2 bytes) without `enabled_warnings_low`
+        //   would be misread as `enabled_warnings_low`;
+        // - `profile_index` + `stick_overlay_mode` + `camera_frame` (4 bytes) without
+        //   `enabled_warnings` would be misread as `enabled_warnings`.
         if (self.enabled_warnings.is_some() && self.enabled_warnings_low.is_none())
             || (self.stick_overlay_mode.is_some()
                 && (self.profile_index.is_none() || self.enabled_warnings_low.is_none()))
@@ -401,7 +406,10 @@ impl MspSetOsdGeneralConfig {
                 command_id: MSP_SET_OSD_CONFIG,
             });
         }
+        Ok(())
+    }
 
+    fn write_to(&self, writer: &mut PayloadWriter<'_>) -> Result<(), MspEncodeError> {
         writer.write_u8(GENERAL_ADDRESS)?;
         writer.write_u8(self.video_system)?;
         writer.write_u8(self.units)?;
@@ -472,6 +480,17 @@ impl MspPayload for MspSetOsdConfig {
     }
 
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+        match self {
+            Self::General(config) => config.validate()?,
+            Self::Timer { .. } => {}
+            Self::Item { index, .. } => {
+                if matches!(*index, GENERAL_ADDRESS | TIMER_ADDRESS) {
+                    return Err(MspEncodeError::InvalidPayload {
+                        command_id: Self::COMMAND_ID,
+                    });
+                }
+            }
+        }
         let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
         match self {
             Self::General(config) => config.write_to(&mut writer)?,
@@ -485,11 +504,6 @@ impl MspPayload for MspSetOsdConfig {
                 value,
                 screen,
             } => {
-                if matches!(*index, GENERAL_ADDRESS | TIMER_ADDRESS) {
-                    return Err(MspEncodeError::InvalidPayload {
-                        command_id: Self::COMMAND_ID,
-                    });
-                }
                 writer.write_u8(*index)?;
                 writer.write_u16(*value)?;
                 if let Some(screen) = screen {

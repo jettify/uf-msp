@@ -42,6 +42,12 @@ fn main() {
 }
 ```
 
+### Decode an OSD settings reply
+
+Run `cargo run --example osd` to decode a sample `MSP_OSD_CONFIG` reply
+with `MspOsdConfig::try_from(frame)` and print its item positions, statistics,
+and timers.
+
 ### Read and write raw frames
 
 Use the raw API to inspect wire frames. This example encodes an

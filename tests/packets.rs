@@ -1173,6 +1173,24 @@ fn osd_config_rejects_truncated_and_unrepresentable_settings() {
         bad_general.to_bytes(&mut buffer),
         Err(MspEncodeError::InvalidPayload { command_id: 85 })
     );
+    // Validation runs before buffer-size checks, even with a zero-length buffer.
+    assert_eq!(
+        bad_general.to_bytes(&mut []),
+        Err(MspEncodeError::InvalidPayload { command_id: 85 })
+    );
+
+    // Reserved item addresses (0xfe timer, 0xff general) are rejected on encode.
+    for reserved in [0xfe, 0xff] {
+        let bad_item = MspSetOsdConfig::Item {
+            index: reserved,
+            value: 0x1234,
+            screen: None,
+        };
+        assert_eq!(
+            bad_item.to_bytes(&mut []),
+            Err(MspEncodeError::InvalidPayload { command_id: 85 })
+        );
+    }
 }
 
 #[test]

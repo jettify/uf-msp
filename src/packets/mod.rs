@@ -316,7 +316,8 @@ impl MspPacket {
     ///
     /// Returns [`MspEncodeError::BufferTooSmall`] if `buffer` cannot hold the complete wire frame,
     /// [`MspEncodeError::InvalidV1Command`] if `version` is [`MspVersion::V1`] and the command ID
-    /// is at least 255, or [`MspEncodeError::PayloadTooLarge`] if the payload exceeds wire limits.
+    /// is at least 255, [`MspEncodeError::PayloadTooLarge`] if the payload exceeds wire limits,
+    /// or [`MspEncodeError::InvalidPayload`] if the payload fields cannot be represented on the wire.
     pub fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
         self.message.encode_frame(buffer, self.version, self.flags)
     }
