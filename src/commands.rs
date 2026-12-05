@@ -195,8 +195,11 @@ pub const MSP_V2_FRAME: u16 = 255;
 
 // MSPv2 common commands (`docs/msp_protocol_v2_common.h`)
 pub const MSP2_COMMON_SERIAL_CONFIG: u16 = 0x1009;
+/// Command ID for a rangefinder sample sent by an MSPv2 sensor.
 pub const MSP2_SENSOR_RANGEFINDER_LIDARMT: u16 = 0x1F01;
+/// Command ID for an optical-flow sample sent by an MSPv2 sensor.
 pub const MSP2_SENSOR_OPTICALFLOW_MT: u16 = 0x1F02;
+/// Command ID for a GPS sample sent by an MSPv2 sensor.
 pub const MSP2_SENSOR_GPS: u16 = 0x1F03;
 
 // MSPv2 Betaflight commands (`docs/msp_protocol_v2_betaflight.h`)

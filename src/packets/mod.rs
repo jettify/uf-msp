@@ -4,6 +4,7 @@ mod osd;
 mod passthrough;
 mod power;
 mod rc;
+mod sensors;
 mod telemetry;
 mod vtx;
 
@@ -43,6 +44,9 @@ pub use rc::MAX_RC_CHANNELS;
 pub use rc::MspRc;
 pub use rc::MspRxMap;
 pub use rc::MspSetRawRc;
+pub use sensors::MspSensorGps;
+pub use sensors::MspSensorOpticalFlow;
+pub use sensors::MspSensorRangefinder;
 pub use telemetry::MspAltitude;
 pub use telemetry::MspAttitude;
 pub use telemetry::MspCompGps;
@@ -99,6 +103,9 @@ use crate::commands::MSP_STATUS;
 use crate::commands::MSP_UID;
 use crate::commands::MSP_VTX_CONFIG;
 use crate::commands::MSP2_BATTERY_PROFILE;
+use crate::commands::MSP2_SENSOR_GPS;
+use crate::commands::MSP2_SENSOR_OPTICALFLOW_MT;
+use crate::commands::MSP2_SENSOR_RANGEFINDER_LIDARMT;
 use crate::write_packet_to_buffer;
 use crate::write_raw_frame_to_buffer;
 
@@ -291,6 +298,9 @@ define_msp_messages! {
     MSP_ANALOG           => (AnalogRequest, Analog(MspAnalog)),
     MSP_BATTERY_STATE    => (BatteryStateRequest, BatteryState(MspBatteryState)),
     MSP2_BATTERY_PROFILE => (BatteryProfileRequest(MspBatteryProfileRequest), BatteryProfile(MspBatteryProfile)),
+    MSP2_SENSOR_RANGEFINDER_LIDARMT => (SensorRangefinder(MspSensorRangefinder)),
+    MSP2_SENSOR_OPTICALFLOW_MT => (SensorOpticalFlow(MspSensorOpticalFlow)),
+    MSP2_SENSOR_GPS       => (SensorGps(MspSensorGps)),
     MSP_VTX_CONFIG       => (VtxConfigRequest, VtxConfig(MspVtxConfig)),
     MSP_SET_VTX_CONFIG   => (SetVtxConfig(MspSetVtxConfig), SetVtxConfigResponse),
     MSP_ELRS_BACKPACK_SET_HEAD_TRACKING => (BackpackSetHeadTracking(MspBackpackSetHeadTracking)),

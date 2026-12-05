@@ -327,9 +327,9 @@ over MSP.
 | `MSP_ELRS_BACKPACK_SET_PTR` | `0x0383` | 🟢 | Send head-tracking or trainer channel values |
 | **MSPv2 common commands** |  |  |  |
 | `MSP2_COMMON_SERIAL_CONFIG` | `0x1009` | 🔴 |  |
-| `MSP2_SENSOR_GPS` | `0x1F03` | 🔴 |  |
-| `MSP2_SENSOR_RANGEFINDER_LIDARMT` | `0x1F01` | 🔴 |  |
-| `MSP2_SENSOR_OPTICALFLOW_MT` | `0x1F02` | 🔴 |  |
+| `MSP2_SENSOR_RANGEFINDER_LIDARMT` | `0x1F01` | 🟢 | Sensor quality and signed distance in millimeters |
+| `MSP2_SENSOR_OPTICALFLOW_MT` | `0x1F02` | 🟢 | Sensor quality and signed X/Y motion |
+| `MSP2_SENSOR_GPS` | `0x1F03` | 🟢 | Sensor fix, position, velocity, accuracy, and time |
 | **MSPv2 Betaflight commands** |  |  |  |
 | `MSP2_BETAFLIGHT_BIND` | `0x3000` | 🔴 |  |
 | `MSP2_MOTOR_OUTPUT_REORDERING` | `0x3001` | 🔴 |  |

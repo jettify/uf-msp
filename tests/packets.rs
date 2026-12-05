@@ -793,6 +793,9 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::MspRebootResponse>();
     assert_defmt_format::<uf_msp::MspSetPassthroughRequest>();
     assert_defmt_format::<uf_msp::MspSetPassthroughResponse>();
+    assert_defmt_format::<uf_msp::MspSensorGps>();
+    assert_defmt_format::<uf_msp::MspSensorOpticalFlow>();
+    assert_defmt_format::<uf_msp::MspSensorRangefinder>();
     assert_defmt_format::<uf_msp::MspSetVtxConfig>();
     assert_defmt_format::<uf_msp::MspVtxConfig>();
     assert_defmt_format::<uf_msp::MspBackpackSetHeadTracking>();
@@ -1575,6 +1578,92 @@ fn backpack_packets_roundtrip_as_mspv2_requests() {
             ..
         })
     ));
+}
+
+#[test]
+fn mspv2_sensor_packets_roundtrip_and_check_payload_lengths() {
+    use uf_msp::MspSensorGps;
+    use uf_msp::MspSensorOpticalFlow;
+    use uf_msp::MspSensorRangefinder;
+
+    let gps = MspSensorGps {
+        instance: 2,
+        gps_week: 0xffff,
+        time_of_week_ms: 0x0123_4567,
+        fix_type: 3,
+        satellites_in_view: 12,
+        horizontal_position_accuracy_cm: 258,
+        vertical_position_accuracy_cm: 772,
+        horizontal_velocity_accuracy_cm_s: 1286,
+        hdop: 155,
+        longitude: -100,
+        latitude: 0x1122_3344,
+        msl_altitude_cm: -256,
+        velocity_north_cm_s: 1000,
+        velocity_east_cm_s: -500,
+        velocity_down_cm_s: 250,
+        ground_course_cdeg: 9000,
+        true_yaw_cdeg: 0xffff,
+        year: 2026,
+        month: 12,
+        day: 4,
+        hour: 18,
+        minute: 37,
+        second: 59,
+    };
+    let cases = [
+        (
+            MspMessage::SensorRangefinder(MspSensorRangefinder {
+                quality: 0,
+                distance_mm: -1,
+            }),
+            vec![0, 0xff, 0xff, 0xff, 0xff],
+        ),
+        (
+            MspMessage::SensorOpticalFlow(MspSensorOpticalFlow {
+                quality: 255,
+                motion_x: -256,
+                motion_y: 0x1234_5678,
+            }),
+            vec![0xff, 0, 0xff, 0xff, 0xff, 0x78, 0x56, 0x34, 0x12],
+        ),
+        (
+            MspMessage::SensorGps(gps),
+            vec![
+                2, 0xff, 0xff, 0x67, 0x45, 0x23, 0x01, 3, 12, 2, 1, 4, 3, 6, 5, 155, 0, 0x9c, 0xff,
+                0xff, 0xff, 0x44, 0x33, 0x22, 0x11, 0, 0xff, 0xff, 0xff, 0xe8, 3, 0, 0, 0x0c, 0xfe,
+                0xff, 0xff, 250, 0, 0, 0, 0x28, 0x23, 0xff, 0xff, 0xea, 7, 12, 4, 18, 37, 59,
+            ],
+        ),
+    ];
+    assert_packets_roundtrip_on_versions(&[MspVersion::V2, MspVersion::V2OverV1], &cases);
+
+    for (message, payload) in &cases {
+        let command_id = message.command_id();
+        let required = payload.len();
+        let (_, short) = payload.split_last().unwrap();
+        let frame = wire(MspVersion::V2, b'<', command_id, short);
+        assert_eq!(
+            MspPacket::from_frame_bytes(&frame),
+            Err(MspDecodeError::PayloadTooShort {
+                command_id,
+                required,
+                actual: short.len(),
+            }
+            .into())
+        );
+    }
+
+    let mut payload = cases.last().unwrap().1.clone();
+    payload.push(0xee);
+    let mut bytes = wire(MspVersion::V2, b'>', 0x1f03, &payload);
+    bytes.extend(wire(MspVersion::V2, b'<', 0x1f03, &payload));
+    assert_eq!(
+        MspParser::<64>::new()
+            .decode_matching::<MspSensorGps>(&mut bytes.as_slice())
+            .collect::<Vec<_>>(),
+        [Ok(gps)]
+    );
 }
 
 fn assert_packets_roundtrip(cases: &[(MspMessage, Vec<u8>)]) {
