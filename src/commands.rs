@@ -180,6 +180,7 @@ pub const MSP_SET_ACC_TRIM: u16 = 239;
 pub const MSP_ACC_TRIM: u16 = 240;
 pub const MSP_SERVO_MIX_RULES: u16 = 241;
 pub const MSP_SET_SERVO_MIX_RULE: u16 = 242;
+/// Command ID for selecting peripheral passthrough and reporting its result.
 pub const MSP_SET_PASSTHROUGH: u16 = 245;
 pub const MSP_SET_RTC: u16 = 246;
 pub const MSP_RTC: u16 = 247;

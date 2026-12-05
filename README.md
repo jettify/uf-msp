@@ -313,7 +313,7 @@ over MSP.
 | `MSP_ACC_TRIM` | `0xF0` | 🔴 | Get acc angle trim values |
 | `MSP_SERVO_MIX_RULES` | `0xF1` | 🔴 | Get servo mixer configuration |
 | `MSP_SET_SERVO_MIX_RULE` | `0xF2` | 🔴 | Set servo mixer configuration |
-| `MSP_SET_PASSTHROUGH` | `0xF5` | 🔴 | Set passthrough to peripherals |
+| `MSP_SET_PASSTHROUGH` | `0xF5` | 🟢 | Empty or mode-and-argument request and one-byte response |
 | `MSP_SET_RTC` | `0xF6` | 🔴 | Set the RTC clock |
 | `MSP_RTC` | `0xF7` | 🔴 | Get the RTC clock |
 | `MSP_SET_BOARD_INFO` | `0xF8` | 🔴 | Set the board information |

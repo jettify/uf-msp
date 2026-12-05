@@ -788,6 +788,8 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::MspStatusTail>();
     assert_defmt_format::<uf_msp::MspRebootRequest>();
     assert_defmt_format::<uf_msp::MspRebootResponse>();
+    assert_defmt_format::<uf_msp::MspSetPassthroughRequest>();
+    assert_defmt_format::<uf_msp::MspSetPassthroughResponse>();
     assert_defmt_format::<uf_msp::MspRc>();
     assert_defmt_format::<uf_msp::MspSetRawRc>();
 }
@@ -1300,6 +1302,73 @@ fn archetype_packets_roundtrip_across_all_versions_and_directions() {
     ];
 
     assert_packets_roundtrip(cases);
+}
+
+#[test]
+fn passthrough_handshake_and_payload_lengths() {
+    use uf_msp::MspSetPassthroughRequest;
+    use uf_msp::MspSetPassthroughResponse;
+    use uf_msp::commands::MSP_SET_PASSTHROUGH;
+
+    assert_packets_roundtrip(&[
+        (
+            MspMessage::SetPassthroughRequest(MspSetPassthroughRequest::EscFourWay),
+            vec![],
+        ),
+        (
+            MspMessage::SetPassthroughRequest(MspSetPassthroughRequest::Mode {
+                mode: 0xff,
+                argument: 0,
+            }),
+            vec![0xff, 0],
+        ),
+        (
+            MspMessage::SetPassthroughResponse(MspSetPassthroughResponse { value: 4 }),
+            vec![4],
+        ),
+    ]);
+
+    assert_eq!(
+        MspSetPassthroughRequest::from_bytes(&[0xff]),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_SET_PASSTHROUGH,
+            required: 2,
+            actual: 1,
+        })
+    );
+    assert_eq!(
+        MspSetPassthroughRequest::from_bytes(&[0xff, 0, 0]),
+        Ok(MspSetPassthroughRequest::Mode {
+            mode: 0xff,
+            argument: 0,
+        })
+    );
+    assert_eq!(
+        MspSetPassthroughResponse::from_bytes(&[]),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_SET_PASSTHROUGH,
+            required: 1,
+            actual: 0,
+        })
+    );
+    assert_eq!(
+        MspSetPassthroughResponse::from_bytes(&[4, 0]),
+        Ok(MspSetPassthroughResponse { value: 4 })
+    );
+
+    let mut bytes = wire(MspVersion::V1, b'<', MSP_SET_PASSTHROUGH, &[]);
+    bytes.extend(wire(MspVersion::V1, b'>', MSP_SET_PASSTHROUGH, &[4]));
+    let trailing = b".\x00\x01";
+    bytes.extend_from_slice(trailing);
+    let mut input = bytes.as_slice();
+    let mut parser = MspParser::<16>::new();
+    assert_eq!(
+        parser
+            .decode_matching::<MspSetPassthroughResponse>(&mut input)
+            .next(),
+        Some(Ok(MspSetPassthroughResponse { value: 4 }))
+    );
+    assert_eq!(input, trailing);
 }
 
 #[test]

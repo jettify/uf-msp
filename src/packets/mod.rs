@@ -1,5 +1,6 @@
 mod info;
 mod osd;
+mod passthrough;
 mod power;
 mod rc;
 mod telemetry;
@@ -26,6 +27,8 @@ pub use osd::MspOsdConfig;
 pub use osd::MspOsdConfigExtended;
 pub use osd::MspSetOsdConfig;
 pub use osd::MspSetOsdGeneralConfig;
+pub use passthrough::MspSetPassthroughRequest;
+pub use passthrough::MspSetPassthroughResponse;
 pub use power::MspAnalog;
 pub use power::MspBatteryProfile;
 pub use power::MspBatteryProfileRequest;
@@ -71,6 +74,7 @@ use crate::commands::MSP_REBOOT;
 use crate::commands::MSP_RX_MAP;
 use crate::commands::MSP_SET_NAME;
 use crate::commands::MSP_SET_OSD_CONFIG;
+use crate::commands::MSP_SET_PASSTHROUGH;
 use crate::commands::MSP_SET_RAW_RC;
 use crate::commands::MSP_STATUS;
 use crate::commands::MSP_UID;
@@ -271,6 +275,7 @@ define_msp_messages! {
     MSP_SET_OSD_CONFIG   => (SetOsdConfig(MspSetOsdConfig), SetOsdConfigResponse),
     MSP_SET_NAME         => (SetName(MspSetName), SetNameResponse),
     MSP_SET_RAW_RC       => (SetRawRc(MspSetRawRc), SetRawRcResponse),
+    MSP_SET_PASSTHROUGH  => (SetPassthroughRequest(MspSetPassthroughRequest), SetPassthroughResponse(MspSetPassthroughResponse)),
     MSP_REBOOT           => (RebootRequest(MspRebootRequest), Reboot(MspRebootResponse)),
     MSP_ACC_CALIBRATION  => (AccCalibrationRequest, AccCalibrationResponse),
     MSP_EEPROM_WRITE     => (EepromWriteRequest, EepromWriteResponse),

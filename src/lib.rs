@@ -54,6 +54,8 @@ pub use packets::MspRxMap;
 pub use packets::MspSetName;
 pub use packets::MspSetOsdConfig;
 pub use packets::MspSetOsdGeneralConfig;
+pub use packets::MspSetPassthroughRequest;
+pub use packets::MspSetPassthroughResponse;
 pub use packets::MspSetRawRc;
 pub use packets::MspStatus;
 pub use packets::MspStatusExtended;
