@@ -21,10 +21,11 @@ Requires Rust 1.88 or newer.
 
 ### Decode a typed packet
 
-Use `MspParser::packets` to decode owned packets from a byte slice. Run this
-example with `cargo run --example simple`.
+Use `decode_matching::<MspApiVersion>()` to select API version replies from a
+byte slice. Run this example with `cargo run --example simple`.
 
 ```rust
+use uf_msp::MspApiVersion;
 use uf_msp::MspParser;
 
 fn main() {
@@ -33,9 +34,9 @@ fn main() {
     let mut parser = MspParser::<32>::new();
     let mut input = bytes.as_slice();
 
-    for result in parser.packets(&mut input) {
+    for result in parser.decode_matching::<MspApiVersion>(&mut input) {
         match result {
-            Ok(packet) => println!("{:?}", packet.message),
+            Ok(packet) => println!("{packet:?}"),
             Err(error) => eprintln!("{error}"),
         }
     }
@@ -80,8 +81,8 @@ For an OSD-only stream, use `decode_matching::<MspOsdConfig>()`. Adding
 ### Decode an OSD settings reply
 
 Run `cargo run --example osd` to decode a sample `MSP_OSD_CONFIG` reply
-with `MspOsdConfig::try_from(frame)` and print its item positions, statistics,
-and timers.
+with `decode_matching::<MspOsdConfig>()` and print its item positions,
+statistics, and timers.
 
 ### Read and write raw frames
 

@@ -388,60 +388,7 @@ impl<const N: usize> MspParser<N> {
     pub fn next_packet(&mut self, input: &mut &[u8]) -> Result<Option<MspPacket>, MspDecodeError> {
         self.next(input).map(MspPacket::try_from).transpose()
     }
-
-    /// Iterates over owned packets, advancing the caller's input cursor.
-    ///
-    /// Decode errors are yielded and iteration continues. Incomplete input ends
-    /// this iterator; create another with the next chunk to continue parsing.
-    /// Dropping early leaves the cursor at the first unconsumed byte.
-    pub fn packets<'a, 'input>(
-        &'a mut self,
-        input: &'a mut &'input [u8],
-    ) -> MspPackets<'a, 'input, N> {
-        MspPackets {
-            parser: self,
-            input,
-        }
-    }
 }
-
-/// An iterator borrowing a parser and input cursor, yielding owned packets.
-#[must_use = "iterators do nothing unless consumed"]
-pub struct MspPackets<'a, 'input, const N: usize> {
-    parser: &'a mut MspParser<N>,
-    input: &'a mut &'input [u8],
-}
-
-impl<const N: usize> core::fmt::Debug for MspPackets<'_, '_, N> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("MspPackets")
-            .field("parser", &self.parser)
-            .field("remaining_len", &self.input.len())
-            .finish()
-    }
-}
-
-#[cfg(feature = "defmt")]
-impl<const N: usize> defmt::Format for MspPackets<'_, '_, N> {
-    fn format(&self, f: defmt::Formatter) {
-        defmt::write!(
-            f,
-            "MspPackets {{ parser: {}, remaining_len: {} }}",
-            self.parser,
-            self.input.len()
-        );
-    }
-}
-
-impl<const N: usize> Iterator for MspPackets<'_, '_, N> {
-    type Item = Result<MspPacket, MspDecodeError>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.parser.next_packet(self.input).transpose()
-    }
-}
-
-impl<const N: usize> core::iter::FusedIterator for MspPackets<'_, '_, N> {}
 
 /// Defines an enum and implements [`MspDecode`] for its payload variants.
 ///

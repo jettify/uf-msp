@@ -29,6 +29,13 @@ use uf_msp::write_request_to_buffer;
 
 const VERSIONS: [MspVersion; 3] = [MspVersion::V1, MspVersion::V2, MspVersion::V2OverV1];
 
+fn decode_owned_frames<'a, const N: usize>(
+    parser: &'a mut MspParser<N>,
+    input: &'a mut &[u8],
+) -> impl Iterator<Item = Result<MspPacket, MspDecodeError>> {
+    core::iter::from_fn(move || parser.next(input).map(MspPacket::try_from))
+}
+
 fn wire(version: MspVersion, direction: u8, command: u16, payload: &[u8]) -> Vec<u8> {
     let mut inner = vec![0xa5];
     inner.extend_from_slice(&command.to_le_bytes());
@@ -164,7 +171,9 @@ fn responses_and_requests_across_formats_and_every_split() {
                     let mut packets = Vec::new();
                     for chunk in [&bytes[..split], &bytes[split..]] {
                         let mut input = chunk;
-                        packets.extend(parser.packets(&mut input).map(Result::unwrap));
+                        packets.extend(
+                            decode_owned_frames(&mut parser, &mut input).map(Result::unwrap),
+                        );
                         assert_eq!(input, []);
                     }
                     assert_eq!(packets, core::slice::from_ref(&expected));
@@ -173,7 +182,9 @@ fn responses_and_requests_across_formats_and_every_split() {
                 let mut parser = MspParser::<64>::new();
                 let packets: Vec<_> = bytes
                     .chunks(1)
-                    .flat_map(|chunk| parser.packets(&mut &chunk[..]).collect::<Vec<_>>())
+                    .flat_map(|chunk| {
+                        decode_owned_frames(&mut parser, &mut &chunk[..]).collect::<Vec<_>>()
+                    })
                     .collect();
                 assert_eq!(packets, [Ok(expected)]);
             }
@@ -195,7 +206,7 @@ fn extra_payload_is_ignored_but_still_checksummed() {
                 let mut parser = MspParser::<512>::new();
                 let mut packets = Vec::new();
                 for chunk in [&bytes[..split], &bytes[split..]] {
-                    packets.extend(parser.packets(&mut &chunk[..]));
+                    packets.extend(decode_owned_frames(&mut parser, &mut &chunk[..]));
                 }
                 assert_eq!(packets.len(), 1);
                 assert_eq!(packets[0].as_ref(), Ok(&packet));
@@ -214,7 +225,7 @@ fn extra_payload_is_ignored_but_still_checksummed() {
             stream.extend_from_slice(&bytes);
             let mut parser = MspParser::<512>::new();
             assert_eq!(
-                parser.packets(&mut stream.as_slice()).collect::<Vec<_>>(),
+                decode_owned_frames(&mut parser, &mut stream.as_slice()).collect::<Vec<_>>(),
                 [Ok(packet)]
             );
 
@@ -253,7 +264,10 @@ fn short_payloads_and_remote_errors_are_reported_and_consumed() {
             }));
             let mut parser = MspParser::<64>::new();
             let mut input = stream.as_slice();
-            assert_eq!(parser.packets(&mut input).collect::<Vec<_>>(), expected);
+            assert_eq!(
+                decode_owned_frames(&mut parser, &mut input).collect::<Vec<_>>(),
+                expected
+            );
             assert_eq!(input, []);
         }
     }
@@ -269,7 +283,7 @@ fn unsupported_commands_take_precedence_and_iteration_continues() {
         stream.extend(wire(version, b'<', 108, &[]));
         let mut parser = MspParser::<64>::new();
         let mut input = stream.as_slice();
-        let mut packets = parser.packets(&mut input);
+        let mut packets = decode_owned_frames(&mut parser, &mut input);
         for _ in 0..3 {
             assert_eq!(
                 packets.next(),
@@ -299,7 +313,10 @@ fn early_drop_preserves_cursor_and_owned_packets_survive_parser_reuse() {
     stream.extend_from_slice(&second);
     let mut parser = MspParser::<64>::new();
     let mut input = stream.as_slice();
-    let owned = parser.packets(&mut input).next().unwrap().unwrap();
+    let owned = decode_owned_frames(&mut parser, &mut input)
+        .next()
+        .unwrap()
+        .unwrap();
     assert_eq!(input, second);
     let other = parser.next_packet(&mut input).unwrap().unwrap();
     parser.reset();
@@ -327,7 +344,7 @@ fn oversized_split_frames_follow_existing_spill_rules() {
         assert_eq!(parser.next_packet(&mut &large[..split]), Ok(None));
         let mut tail = large[split..].to_vec();
         tail.extend_from_slice(&good);
-        let packets: Vec<_> = parser.packets(&mut tail.as_slice()).collect();
+        let packets: Vec<_> = decode_owned_frames(&mut parser, &mut tail.as_slice()).collect();
         assert_eq!(packets.len(), 1);
         assert_eq!(
             packets[0].as_ref().unwrap().message,
@@ -349,7 +366,7 @@ fn iterator_drains_buffered_frames_recovered_from_corrupt_envelope() {
     assert_eq!(parser.next_packet(&mut &outer[..4]), Ok(None));
     let mut input = &outer[4..];
     {
-        let mut packets = parser.packets(&mut input);
+        let mut packets = decode_owned_frames(&mut parser, &mut input);
         assert_eq!(
             packets.next().unwrap().unwrap().message,
             MspMessage::AttitudeRequest
@@ -358,7 +375,7 @@ fn iterator_drains_buffered_frames_recovered_from_corrupt_envelope() {
     // Recovery already consumed the transport input, but a second frame remains
     // in the spill buffer. A fresh iterator must drain it even with empty input.
     assert_eq!(input, []);
-    let mut packets = parser.packets(&mut input);
+    let mut packets = decode_owned_frames(&mut parser, &mut input);
     assert_eq!(
         packets.next().unwrap().unwrap().message,
         MspMessage::AltitudeRequest
@@ -654,27 +671,6 @@ fn per_message_payload_codecs_roundtrip_and_check_lengths() {
     }
 }
 
-#[test]
-fn packet_iterator_implements_debug() {
-    let bytes = wire(MspVersion::V2, b'<', MSP_ATTITUDE, &[]);
-    let mut parser = MspParser::<32>::new();
-    let mut input = bytes.as_slice();
-    let mut packets = parser.packets(&mut input);
-    assert_eq!(
-        format!("{packets:?}"),
-        format!(
-            "MspPackets {{ parser: MspParser {{ capacity: 32, start: 0, end: 0, buffered_len: 0, .. }}, remaining_len: {} }}",
-            bytes.len()
-        )
-    );
-    assert!(packets.next().is_some());
-    assert!(packets.next().is_none());
-    assert_eq!(
-        format!("{packets:?}"),
-        "MspPackets { parser: MspParser { capacity: 32, start: 0, end: 0, buffered_len: 0, .. }, remaining_len: 0 }"
-    );
-}
-
 #[derive(Debug, PartialEq, Eq)]
 struct VariablePayload<const CMD: u16>(Vec<u8>);
 
@@ -778,7 +774,6 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<MspAltitude>();
     assert_defmt_format::<MspMessage>();
     assert_defmt_format::<MspPacket>();
-    assert_defmt_format::<uf_msp::MspPackets<'_, '_, 16>>();
     assert_defmt_format::<MspDecodeError>();
     assert_defmt_format::<MspEncodeError>();
     assert_defmt_format::<uf_msp::CapacityError>();
@@ -1014,7 +1009,7 @@ fn osd_config_requests_and_ack_match_betaflight_layouts() {
             };
             let mut parser = MspParser::<64>::new();
             let mut input = bytes.as_slice();
-            let mut decoded = parser.packets(&mut input);
+            let mut decoded = decode_owned_frames(&mut parser, &mut input);
             assert_eq!(decoded.next().as_ref(), Some(&Ok(expected.clone())));
             assert_eq!(decoded.next(), None);
             let mut encoded = [0; 64];
@@ -1423,7 +1418,8 @@ fn assert_packets_roundtrip_on_versions(versions: &[MspVersion], cases: &[(MspMe
                 let (first, second) = expected_wire.split_at_checked(split).unwrap();
                 for chunk in [first, second] {
                     let mut input = chunk;
-                    decoded.extend(parser.packets(&mut input).map(Result::unwrap));
+                    decoded
+                        .extend(decode_owned_frames(&mut parser, &mut input).map(Result::unwrap));
                 }
                 assert_eq!(decoded, core::slice::from_ref(&packet));
             }

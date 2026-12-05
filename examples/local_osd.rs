@@ -9,8 +9,8 @@ fn main() {
     let mut parser = MspParser::<512>::new();
     let mut input = bytes.as_slice();
 
-    while let Some(frame) = parser.next(&mut input) {
-        match MspOsdConfig::try_from(frame) {
+    for result in parser.decode_matching::<MspOsdConfig>(&mut input) {
+        match result {
             Ok(config) => {
                 println!("Packed item positions: {:#06x?}", config.item_positions());
                 println!("Statistic states: {:?}", config.statistics());

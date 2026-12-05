@@ -15,9 +15,8 @@ use egui_plot::Plot;
 use egui_plot::PlotBounds;
 use egui_plot::PlotPoints;
 use uf_msp::MspAttitude;
-use uf_msp::MspDirection;
+use uf_msp::MspDecode;
 use uf_msp::MspParser;
-use uf_msp::MspPayload;
 use uf_msp::MspVersion;
 use uf_msp::commands::MSP_ATTITUDE;
 use uf_msp::write_request_to_buffer;
@@ -79,9 +78,8 @@ fn read_attitude(
                 frame.payload(),
             );
 
-            let sample = (id == MSP_ATTITUDE && frame.direction() == MspDirection::Response)
-                .then(|| MspAttitude::from_bytes(frame.payload()).ok())
-                .flatten()
+            let sample = MspAttitude::decode_frame(frame)
+                .and_then(Result::ok)
                 .map(|att| {
                     last_reply = now;
                     (

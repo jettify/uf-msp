@@ -43,7 +43,6 @@ pub use packets::MspName;
 pub use packets::MspOsdConfig;
 pub use packets::MspOsdConfigExtended;
 pub use packets::MspPacket;
-pub use packets::MspPackets;
 pub use packets::MspRawGps;
 pub use packets::MspRawGpsDop;
 pub use packets::MspRawGpsExtended;

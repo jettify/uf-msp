@@ -8,6 +8,8 @@ use std::time::Duration;
 use std::time::Instant;
 
 use uf_msp::MspApiVersion;
+use uf_msp::MspDecode;
+use uf_msp::MspDecodeError;
 use uf_msp::MspDirection;
 use uf_msp::MspFcVariant;
 use uf_msp::MspParser;
@@ -86,26 +88,22 @@ impl<T: Read + Write> Client<T> {
 
             let mut input = &buf[..len];
             while let Some(frame) = self.parser.next(&mut input) {
-                if frame.command_id() != id || frame.version() != MspVersion::V1 {
+                if frame.version() != MspVersion::V1 || frame.direction() == MspDirection::Request {
                     continue;
                 }
-                match frame.direction() {
-                    MspDirection::Response => {
-                        return P::from_bytes(frame.payload()).map_err(|e| {
-                            io::Error::new(
-                                ErrorKind::InvalidData,
-                                format!("Invalid {name} response: {e}"),
-                            )
-                        });
-                    }
-                    MspDirection::Error => {
-                        return Err(io::Error::new(
-                            ErrorKind::Unsupported,
-                            format!("Controller rejected {name}"),
-                        ));
-                    }
-                    MspDirection::Request => {}
-                }
+                let Some(result) = P::decode_frame(frame) else {
+                    continue;
+                };
+                return result.map_err(|error| match error {
+                    MspDecodeError::RemoteError { .. } => io::Error::new(
+                        ErrorKind::Unsupported,
+                        format!("Controller rejected {name}"),
+                    ),
+                    _ => io::Error::new(
+                        ErrorKind::InvalidData,
+                        format!("Invalid {name} response: {error}"),
+                    ),
+                });
             }
         }
         Err(io::Error::new(

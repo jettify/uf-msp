@@ -1,3 +1,4 @@
+use uf_msp::MspApiVersion;
 use uf_msp::MspParser;
 
 fn main() {
@@ -6,9 +7,9 @@ fn main() {
     let mut parser = MspParser::<32>::new();
     let mut input = bytes.as_slice();
 
-    for result in parser.packets(&mut input) {
+    for result in parser.decode_matching::<MspApiVersion>(&mut input) {
         match result {
-            Ok(packet) => println!("{:?}", packet.message),
+            Ok(packet) => println!("{packet:?}"),
             Err(error) => eprintln!("{error}"),
         }
     }
