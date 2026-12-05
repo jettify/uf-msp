@@ -219,3 +219,11 @@ pub const MSP2_SET_BATTERY_PROFILE: u16 = 0x300F;
 pub const MSP2_CLI_SETTING: u16 = 0x3010;
 pub const MSP2_CLI_SETTING_INFO: u16 = 0x3011;
 pub const MSP2_CLI_COMMAND: u16 = 0x3012;
+
+// ExpressLRS Backpack MSPv2 commands.
+/// Sets DVR recording state and delay.
+pub const MSP_ELRS_BACKPACK_SET_RECORDING_STATE: u16 = 0x0305;
+/// Enables or disables head-tracking forwarding.
+pub const MSP_ELRS_BACKPACK_SET_HEAD_TRACKING: u16 = 0x030D;
+/// Sends head-tracking or trainer channel values.
+pub const MSP_ELRS_BACKPACK_SET_PTR: u16 = 0x0383;

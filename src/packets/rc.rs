@@ -16,39 +16,47 @@ pub const MAX_RC_CHANNELS: usize = 18;
 
 type Channels = heapless::Vec<u16, MAX_RC_CHANNELS, u8>;
 
-fn copy_channels(channels: &[u16]) -> Result<Channels, CapacityError> {
-    Channels::from_slice(channels)
-        .map_err(|_capacity_error| CapacityError::new(MAX_RC_CHANNELS, channels.len()))
+pub(super) fn copy_channels<const N: usize>(
+    channels: &[u16],
+) -> Result<heapless::Vec<u16, N, u8>, CapacityError> {
+    heapless::Vec::from_slice(channels)
+        .map_err(|_capacity_error| CapacityError::new(N, channels.len()))
 }
 
-fn decode_channels(command_id: u16, data: &[u8]) -> Result<Channels, MspDecodeError> {
+pub(super) fn decode_channels<const N: usize>(
+    command_id: u16,
+    data: &[u8],
+) -> Result<heapless::Vec<u16, N, u8>, MspDecodeError> {
     if !data.len().is_multiple_of(2) {
         return Err(MspDecodeError::InvalidPayload { command_id });
     }
     let count = data.len() / 2;
-    if count > MAX_RC_CHANNELS {
+    if count > N {
         return Err(MspDecodeError::CapacityExceeded {
             command_id,
-            capacity: MAX_RC_CHANNELS,
+            capacity: N,
             requested: count,
         });
     }
     let mut reader = PayloadReader::with_min_size(command_id, data, data.len())?;
-    let mut channels = Channels::new();
+    let mut channels = heapless::Vec::new();
     for _ in 0..count {
         let ch = reader.read_u16()?;
         channels
             .push(ch)
             .map_err(|_rejected_channel| MspDecodeError::CapacityExceeded {
                 command_id,
-                capacity: MAX_RC_CHANNELS,
+                capacity: N,
                 requested: count,
             })?;
     }
     Ok(channels)
 }
 
-fn encode_channels(channels: &[u16], buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+pub(super) fn encode_channels(
+    channels: &[u16],
+    buffer: &mut [u8],
+) -> Result<usize, MspEncodeError> {
     let mut writer = PayloadWriter::with_min_size(buffer, size_of_val(channels))?;
     for &ch in channels {
         writer.write_u16(ch)?;

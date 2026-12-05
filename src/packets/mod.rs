@@ -1,10 +1,16 @@
+mod backpack;
 mod info;
 mod osd;
 mod passthrough;
 mod power;
 mod rc;
 mod telemetry;
+mod vtx;
 
+pub use backpack::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
+pub use backpack::MspBackpackSetHeadTracking;
+pub use backpack::MspBackpackSetPtr;
+pub use backpack::MspBackpackSetRecordingState;
 pub use info::MAX_CRAFT_NAME_LEN;
 pub use info::MAX_FLIGHT_MODE_EXT_BYTES;
 pub use info::MspApiVersion;
@@ -44,6 +50,15 @@ pub use telemetry::MspRawGps;
 pub use telemetry::MspRawGpsDop;
 pub use telemetry::MspRawGpsExtended;
 pub use telemetry::MspRawImu;
+pub use vtx::MspSetVtxConfig;
+pub use vtx::MspSetVtxDisarm;
+pub use vtx::MspSetVtxPitMode;
+pub use vtx::MspSetVtxPower;
+pub use vtx::MspSetVtxTable;
+pub use vtx::MspSetVtxTuning;
+pub use vtx::MspVtxConfig;
+pub use vtx::MspVtxConfigExtension;
+pub use vtx::MspVtxTableDimensions;
 
 use crate::MspDecode;
 use crate::MspDecodeError;
@@ -62,6 +77,9 @@ use crate::commands::MSP_BATTERY_STATE;
 use crate::commands::MSP_BOARD_INFO;
 use crate::commands::MSP_COMP_GPS;
 use crate::commands::MSP_EEPROM_WRITE;
+use crate::commands::MSP_ELRS_BACKPACK_SET_HEAD_TRACKING;
+use crate::commands::MSP_ELRS_BACKPACK_SET_PTR;
+use crate::commands::MSP_ELRS_BACKPACK_SET_RECORDING_STATE;
 use crate::commands::MSP_FC_VARIANT;
 use crate::commands::MSP_FC_VERSION;
 use crate::commands::MSP_FEATURE_CONFIG;
@@ -76,8 +94,10 @@ use crate::commands::MSP_SET_NAME;
 use crate::commands::MSP_SET_OSD_CONFIG;
 use crate::commands::MSP_SET_PASSTHROUGH;
 use crate::commands::MSP_SET_RAW_RC;
+use crate::commands::MSP_SET_VTX_CONFIG;
 use crate::commands::MSP_STATUS;
 use crate::commands::MSP_UID;
+use crate::commands::MSP_VTX_CONFIG;
 use crate::commands::MSP2_BATTERY_PROFILE;
 use crate::write_packet_to_buffer;
 use crate::write_raw_frame_to_buffer;
@@ -271,6 +291,11 @@ define_msp_messages! {
     MSP_ANALOG           => (AnalogRequest, Analog(MspAnalog)),
     MSP_BATTERY_STATE    => (BatteryStateRequest, BatteryState(MspBatteryState)),
     MSP2_BATTERY_PROFILE => (BatteryProfileRequest(MspBatteryProfileRequest), BatteryProfile(MspBatteryProfile)),
+    MSP_VTX_CONFIG       => (VtxConfigRequest, VtxConfig(MspVtxConfig)),
+    MSP_SET_VTX_CONFIG   => (SetVtxConfig(MspSetVtxConfig), SetVtxConfigResponse),
+    MSP_ELRS_BACKPACK_SET_HEAD_TRACKING => (BackpackSetHeadTracking(MspBackpackSetHeadTracking)),
+    MSP_ELRS_BACKPACK_SET_PTR => (BackpackSetPtr(MspBackpackSetPtr)),
+    MSP_ELRS_BACKPACK_SET_RECORDING_STATE => (BackpackSetRecordingState(MspBackpackSetRecordingState)),
     MSP_OSD_CONFIG       => (OsdConfigRequest),
     MSP_SET_OSD_CONFIG   => (SetOsdConfig(MspSetOsdConfig), SetOsdConfigResponse),
     MSP_SET_NAME         => (SetName(MspSetName), SetNameResponse),

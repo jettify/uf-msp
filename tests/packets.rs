@@ -583,6 +583,9 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MSP_DEBUG, 254);
     assert_eq!(MSP_V2_FRAME, 255);
 
+    assert_eq!(MSP_ELRS_BACKPACK_SET_RECORDING_STATE, 0x0305);
+    assert_eq!(MSP_ELRS_BACKPACK_SET_HEAD_TRACKING, 0x030D);
+    assert_eq!(MSP_ELRS_BACKPACK_SET_PTR, 0x0383);
     assert_eq!(MSP2_COMMON_SERIAL_CONFIG, 0x1009);
     assert_eq!(MSP2_SENSOR_RANGEFINDER_LIDARMT, 0x1F01);
     assert_eq!(MSP2_SENSOR_OPTICALFLOW_MT, 0x1F02);
@@ -790,6 +793,11 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::MspRebootResponse>();
     assert_defmt_format::<uf_msp::MspSetPassthroughRequest>();
     assert_defmt_format::<uf_msp::MspSetPassthroughResponse>();
+    assert_defmt_format::<uf_msp::MspSetVtxConfig>();
+    assert_defmt_format::<uf_msp::MspVtxConfig>();
+    assert_defmt_format::<uf_msp::MspBackpackSetHeadTracking>();
+    assert_defmt_format::<uf_msp::MspBackpackSetPtr>();
+    assert_defmt_format::<uf_msp::MspBackpackSetRecordingState>();
     assert_defmt_format::<uf_msp::MspRc>();
     assert_defmt_format::<uf_msp::MspSetRawRc>();
 }
@@ -1450,6 +1458,123 @@ fn status_packets_roundtrip_across_all_versions_and_directions() {
             ],
         ),
     ]);
+}
+
+#[test]
+fn vtx_packets_roundtrip_and_preserve_layouts() {
+    use uf_msp::MspSetVtxConfig;
+    use uf_msp::MspSetVtxPower;
+    use uf_msp::MspVtxConfig;
+
+    let settings = [32, 0, 3, 255, 2, 0x84, 0x16, 5, 1, 0x95, 0x16, 5, 8, 4, 1];
+    for size in [2, 4, 5, 7, 11, 15] {
+        let payload = settings.get(..size).unwrap();
+        let request = MspSetVtxConfig::try_from(payload).unwrap();
+        assert_eq!(request.frequency_or_channel, 32);
+        assert_packets_roundtrip(&[(MspMessage::SetVtxConfig(request), payload.to_vec())]);
+    }
+    for size in [0, 1, 3, 6, 8, 9, 10, 12, 13, 14] {
+        assert!(matches!(
+            MspSetVtxConfig::try_from(settings.get(..size).unwrap()),
+            Err(MspDecodeError::PayloadTooShort { .. })
+        ));
+    }
+    let mut extended_settings = settings.to_vec();
+    extended_settings.extend_from_slice(&[0xee, 0xff]);
+    assert_eq!(
+        MspSetVtxConfig::try_from(extended_settings.as_slice()).unwrap(),
+        MspSetVtxConfig::try_from(settings.as_slice()).unwrap()
+    );
+    let mut bytes = wire(MspVersion::V2, b'<', 89, &[32, 0, 3, 255]);
+    bytes.extend(wire(MspVersion::V2, b'>', 89, &[]));
+    let mut input = bytes.as_slice();
+    assert_eq!(
+        MspParser::<32>::new()
+            .decode_matching::<MspSetVtxConfig>(&mut input)
+            .collect::<Vec<_>>(),
+        [Ok(MspSetVtxConfig {
+            frequency_or_channel: 32,
+            power: Some(MspSetVtxPower {
+                power: 3,
+                pit_mode: 255,
+                disarm: None,
+            }),
+        })]
+    );
+
+    let response = [
+        3, 5, 1, 3, 0, 0x95, 0x16, 1, 2, 0x84, 0x16, 1, 5, 8, 4, 0xee,
+    ];
+    for size in (0..9).chain(10..=14) {
+        assert!(matches!(
+            MspVtxConfig::try_from(response.get(..size).unwrap()),
+            Err(MspDecodeError::PayloadTooShort { .. })
+        ));
+    }
+    let legacy = MspVtxConfig::try_from(response.get(..9).unwrap()).unwrap();
+    let extended = MspVtxConfig::try_from(response.as_slice()).unwrap();
+    assert_eq!(legacy.frequency_mhz, 5781);
+    assert!(legacy.device_ready);
+    assert_eq!(legacy.extension, None);
+    assert_eq!(extended.extension.unwrap().table.channels, 8);
+    assert_packets_roundtrip(&[
+        (MspMessage::VtxConfigRequest, vec![]),
+        (MspMessage::SetVtxConfigResponse, vec![]),
+        (
+            MspMessage::VtxConfig(legacy),
+            response.get(..9).unwrap().to_vec(),
+        ),
+        (
+            MspMessage::VtxConfig(extended),
+            response.get(..15).unwrap().to_vec(),
+        ),
+    ]);
+}
+
+#[test]
+fn backpack_packets_roundtrip_as_mspv2_requests() {
+    use uf_msp::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
+    use uf_msp::MspBackpackSetHeadTracking;
+    use uf_msp::MspBackpackSetPtr;
+    use uf_msp::MspBackpackSetRecordingState;
+
+    assert_packets_roundtrip_on_versions(
+        &[MspVersion::V2, MspVersion::V2OverV1],
+        &[
+            (
+                MspMessage::BackpackSetHeadTracking(MspBackpackSetHeadTracking { enabled: true }),
+                vec![1],
+            ),
+            (
+                MspMessage::BackpackSetRecordingState(MspBackpackSetRecordingState {
+                    recording: true,
+                    delay_seconds: 300,
+                }),
+                vec![1, 44, 1],
+            ),
+            (
+                MspMessage::BackpackSetPtr(MspBackpackSetPtr::new(&[172, 0xffff, 1811]).unwrap()),
+                vec![172, 0, 255, 255, 19, 7],
+            ),
+        ],
+    );
+    let channels = [0xffff; MAX_BACKPACK_HEAD_TRACKING_CHANNELS];
+    assert_eq!(
+        MspBackpackSetPtr::new(&channels).unwrap().channels(),
+        channels
+    );
+    assert!(MspBackpackSetPtr::new(&[0; MAX_BACKPACK_HEAD_TRACKING_CHANNELS + 1]).is_err());
+    assert!(matches!(
+        MspBackpackSetPtr::from_bytes(&[1]),
+        Err(MspDecodeError::InvalidPayload { command_id: 0x0383 })
+    ));
+    assert!(matches!(
+        MspBackpackSetPtr::from_bytes(&[0; 34]),
+        Err(MspDecodeError::CapacityExceeded {
+            command_id: 0x0383,
+            ..
+        })
+    ));
 }
 
 fn assert_packets_roundtrip(cases: &[(MspMessage, Vec<u8>)]) {

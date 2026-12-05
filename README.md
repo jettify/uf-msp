@@ -211,8 +211,8 @@ over MSP.
 | `MSP_SET_OSD_CONFIG` | `0x55` | 🔴 | Set OSD settings |
 | `MSP_OSD_CHAR_READ` | `0x56` | 🔴 | Get OSD characters |
 | `MSP_OSD_CHAR_WRITE` | `0x57` | 🔴 | Set OSD characters |
-| `MSP_VTX_CONFIG` | `0x58` | 🔴 | Get VTX settings |
-| `MSP_SET_VTX_CONFIG` | `0x59` | 🔴 | Set VTX settings |
+| `MSP_VTX_CONFIG` | `0x58` | 🟢 | Polling request and 9-byte or 15-byte Betaflight-format reply |
+| `MSP_SET_VTX_CONFIG` | `0x59` | 🟢 | ExpressLRS short requests, Betaflight extensions, and empty acknowledgment |
 | `MSP_ADVANCED_CONFIG` | `0x5A` | 🔴 | Get advanced configuration |
 | `MSP_SET_ADVANCED_CONFIG` | `0x5B` | 🔴 | Set advanced configuration |
 | `MSP_FILTER_CONFIG` | `0x5C` | 🔴 | Get filter configuration |
@@ -321,6 +321,10 @@ over MSP.
 | `MSP_EEPROM_WRITE` | `0xFA` | 🟢 | Owned trigger request and ACK response decoding; Write settings to EEPROM |
 | `MSP_DEBUGMSG` | `0xFD` | 🔴 | debug string buffer |
 | `MSP_DEBUG` | `0xFE` | 🔴 | debug1,debug2,debug3,debug4 |
+| **ExpressLRS Backpack MSPv2 commands** |  |  |  |
+| `MSP_ELRS_BACKPACK_SET_RECORDING_STATE` | `0x0305` | 🟢 | Set DVR recording state and delay |
+| `MSP_ELRS_BACKPACK_SET_HEAD_TRACKING` | `0x030D` | 🟢 | Enable or disable head-tracking forwarding |
+| `MSP_ELRS_BACKPACK_SET_PTR` | `0x0383` | 🟢 | Send head-tracking or trainer channel values |
 | **MSPv2 common commands** |  |  |  |
 | `MSP2_COMMON_SERIAL_CONFIG` | `0x1009` | 🔴 |  |
 | `MSP2_SENSOR_GPS` | `0x1F03` | 🔴 |  |
