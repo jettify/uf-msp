@@ -1,0 +1,18 @@
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        reason = "tests and their fixture helpers use these to fail on unexpected values"
+    )
+)]
+
+mod api;
+mod dispatch;
+mod framing;
+mod layouts;
+mod osd;
+mod support;
+mod telemetry;

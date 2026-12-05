@@ -4,6 +4,8 @@ use crate::MspEncodeError;
 use crate::MspPayload;
 
 /// An empty request payload for MSP command `CMD`.
+///
+/// Decoding a nonempty payload returns [`MspDecodeError::InvalidPayload`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspRequest<const CMD: u16>;
@@ -24,6 +26,8 @@ impl<const CMD: u16> MspPayload for MspRequest<CMD> {
 }
 
 /// An empty acknowledgment payload for MSP command `CMD`.
+///
+/// Decoding a nonempty payload returns [`MspDecodeError::InvalidPayload`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspAck<const CMD: u16>;
