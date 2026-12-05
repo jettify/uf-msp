@@ -497,3 +497,144 @@ fn assert_short_v2_frame<P: MspPayload + PartialEq + core::fmt::Debug>(
         }))
     );
 }
+
+#[test]
+fn betaflight_build_info_decodes_legacy_and_option_ids() {
+    use uf_msp::MspBuildInfo;
+    use uf_msp::commands::MSP_BUILD_INFO;
+
+    let legacy = b"Dec  5 202612:34:56a1b2c3d";
+    let modern = b"Dec  5 202612:34:56a1b2c3d\x34\x12\x78\x56";
+    let mut expected = MspBuildInfo::new(*b"Dec  5 2026", *b"12:34:56", *b"a1b2c3d");
+    assert_packet_roundtrip(&VERSIONS, &MspRequest::<MSP_BUILD_INFO>, &[]);
+    for (bytes, options) in [
+        (legacy.as_slice(), &[][..]),
+        (modern.as_slice(), &[0x1234, 0x5678][..]),
+    ] {
+        expected.set_build_options(options).unwrap();
+        assert_packet_roundtrip(&VERSIONS, &expected, bytes);
+    }
+    assert_eq!(
+        MspBuildInfo::try_from(modern.get(..modern.len() - 1).unwrap()),
+        Err(MspDecodeError::InvalidPayload {
+            command_id: MSP_BUILD_INFO
+        })
+    );
+}
+
+#[test]
+fn betaflight_status_ex_decodes_profile_bytes_and_status_tail() {
+    use uf_msp::MspStatus;
+    use uf_msp::MspStatusEx;
+    use uf_msp::MspStatusTail;
+    use uf_msp::commands::MSP_STATUS_EX;
+
+    // Betaflight 4.3+ status fields, followed by the API 1.48 profile tail.
+    let bytes = b"\x7d\x00\x02\x00\x27\x00\x03\x00\x00\x00\x01\x17\x00\x03\x02\x01\xa0\x19\x02\x00\x00\x00\x01\xfe\xff\x06\x04\x02";
+    let status = MspStatusEx::try_from(bytes.as_slice()).unwrap();
+    assert_eq!(status.cycle_time_us(), 125);
+    assert_eq!(status.average_system_load_percent(), 23);
+    assert_eq!(status.current_pid_profile_index(), 1);
+    assert_eq!(status.pid_profile_count(), 3);
+    assert_eq!(status.current_control_rate_profile_index(), 2);
+    assert_eq!(status.flight_mode_flags_ext(), &[0xa0]);
+    assert_eq!(status.arming_disable_flags(), 2);
+    assert_eq!(status.config_state_flags(), 1);
+    assert_eq!(
+        status.tail(),
+        Some(&MspStatusTail::BatteryProfile {
+            core_temp_celsius: -2,
+            control_rate_profile_count: 6,
+            battery_profile_count: 4,
+            current_battery_profile_index: 2,
+        })
+    );
+    assert_eq!(
+        MspStatusEx::from_status(MspStatus::from_bytes(bytes).unwrap(), 3, 2),
+        status
+    );
+    assert_packet_roundtrip(&VERSIONS, &MspRequest::<MSP_STATUS_EX>, &[]);
+    assert_packet_roundtrip(&VERSIONS, &status, bytes);
+    assert_eq!(
+        MspStatusEx::try_from(bytes.get(..22).unwrap())
+            .unwrap_err()
+            .command_id(),
+        MSP_STATUS_EX
+    );
+    const { assert!(core::mem::size_of::<MspStatusEx>() <= 63) };
+}
+
+#[test]
+fn betaflight_build_info_checks_minimum_and_option_capacity() {
+    use uf_msp::CapacityError;
+    use uf_msp::MAX_BUILD_OPTIONS;
+    use uf_msp::MspBuildInfo;
+    use uf_msp::commands::MSP_BUILD_INFO;
+
+    assert_eq!(
+        MspBuildInfo::from_bytes(&[0; 25]),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_BUILD_INFO,
+            required: 26,
+            actual: 25,
+        })
+    );
+
+    let options = [0x1234; MAX_BUILD_OPTIONS + 1];
+    let mut build = MspBuildInfo::new(*b"Dec  5 2026", *b"12:34:56", *b"a1b2c3d");
+    build
+        .set_build_options(&options[..MAX_BUILD_OPTIONS])
+        .unwrap();
+    assert_eq!(
+        build.set_build_options(&[0; MAX_BUILD_OPTIONS + 1]),
+        Err(CapacityError::new(MAX_BUILD_OPTIONS, options.len()))
+    );
+    assert_eq!(build.build_options(), &options[..MAX_BUILD_OPTIONS]);
+
+    let mut payload = b"Dec  5 202612:34:56a1b2c3d".to_vec();
+    payload.extend_from_slice(options.map(u16::to_le_bytes).as_flattened());
+    for version in VERSIONS {
+        let bytes = wire(version, b'>', MSP_BUILD_INFO, &payload);
+        let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+        assert_eq!(
+            MspBuildInfo::decode_frame(frame),
+            Some(Err(MspDecodeError::CapacityExceeded {
+                command_id: MSP_BUILD_INFO,
+                capacity: MAX_BUILD_OPTIONS,
+                requested: options.len(),
+            }))
+        );
+    }
+}
+
+#[test]
+fn betaflight_status_ex_fills_missing_extended_fields() {
+    use uf_msp::MspStatus;
+    use uf_msp::MspStatusEx;
+    use uf_msp::commands::MSP_STATUS_EX;
+
+    let legacy = MspStatus {
+        cycle_time_us: 125,
+        i2c_error_count: 2,
+        sensors: 0x27,
+        flight_mode_flags: 3,
+        current_pid_profile_index: 1,
+        extended: None,
+    };
+    let status = MspStatusEx::from_status(legacy, 3, 2);
+    let bytes =
+        b"\x7d\x00\x02\x00\x27\x00\x03\x00\x00\x00\x01\x00\x00\x03\x02\x00\x00\x00\x00\x00\x00\x00";
+    assert_packet_roundtrip(&VERSIONS, &status, bytes);
+    assert_eq!(
+        MspStatusEx::from_bytes(&bytes[..21]),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_STATUS_EX,
+            required: 22,
+            actual: 21,
+        })
+    );
+
+    let debug = format!("{status:?}");
+    assert!(debug.contains("pid_profile_count: 3"));
+    assert!(debug.contains("current_control_rate_profile_index: 2"));
+}

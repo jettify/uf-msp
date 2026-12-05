@@ -22,10 +22,12 @@ pub use displayport::MspOsdCanvas;
 pub use displayport::MspSetOsdCanvas;
 pub use empty::MspAck;
 pub use empty::MspRequest;
+pub use info::MAX_BUILD_OPTIONS;
 pub use info::MAX_CRAFT_NAME_LEN;
 pub use info::MAX_FLIGHT_MODE_EXT_BYTES;
 pub use info::MspApiVersion;
 pub use info::MspBoardInfo;
+pub use info::MspBuildInfo;
 pub use info::MspFcVariant;
 pub use info::MspFcVersion;
 pub use info::MspFeatureConfig;
@@ -35,6 +37,7 @@ pub use info::MspRebootRequest;
 pub use info::MspRebootResponse;
 pub use info::MspSetName;
 pub use info::MspStatus;
+pub use info::MspStatusEx;
 pub use info::MspStatusExtended;
 pub use info::MspStatusTail;
 pub use info::MspUid;
@@ -110,6 +113,7 @@ impl_try_from_bytes!(
     MspBatteryProfileRequest,
     MspBatteryState,
     MspBoardInfo,
+    MspBuildInfo,
     MspCompGps,
     MspDisplayPort,
     MspFcVariant,
@@ -137,6 +141,7 @@ impl_try_from_bytes!(
     MspSetRawRc,
     MspSetVtxConfig,
     MspStatus,
+    MspStatusEx,
     MspUid,
     MspVtxConfig,
 );

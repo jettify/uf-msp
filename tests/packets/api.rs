@@ -127,11 +127,13 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::CapacityError>();
     assert_defmt_format::<uf_msp::MspError>();
     assert_defmt_format::<uf_msp::MspApiVersion>();
+    assert_defmt_format::<uf_msp::MspBuildInfo>();
     assert_defmt_format::<uf_msp::MspFcVariant>();
     assert_defmt_format::<uf_msp::MspFcVersion>();
     assert_defmt_format::<uf_msp::MspName>();
     assert_defmt_format::<uf_msp::MspSetName>();
     assert_defmt_format::<uf_msp::MspStatus>();
+    assert_defmt_format::<uf_msp::MspStatusEx>();
     assert_defmt_format::<uf_msp::MspStatusExtended>();
     assert_defmt_format::<uf_msp::MspStatusTail>();
     assert_defmt_format::<uf_msp::MspRebootRequest>();

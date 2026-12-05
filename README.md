@@ -159,7 +159,7 @@ over MSP.
 | `MSP_FC_VARIANT` | `0x02` | 🟢 | Owned response and polling request decoding; Get flight controller variant |
 | `MSP_FC_VERSION` | `0x03` | 🟢 | Owned response and polling request decoding; Get flight controller version |
 | `MSP_BOARD_INFO` | `0x04` | 🔴 | Get board information |
-| `MSP_BUILD_INFO` | `0x05` | 🔴 | Get build information |
+| `MSP_BUILD_INFO` | `0x05` | 🟢 | Build date, time, Git revision, and build option IDs |
 | `MSP_NAME` | `0x0A` | 🟢 | Owned response and polling request decoding; Returns user set board name - betaflight |
 | `MSP_SET_NAME` | `0x0B` | 🟢 | Owned setter request and ACK response decoding; Sets board name - betaflight |
 | `MSP_BATTERY_CONFIG` | `0x20` | 🔴 | Get battery configuration |
@@ -264,7 +264,7 @@ over MSP.
 | `MSP_CALCULATE_SIMPLIFIED_GYRO` | `0x8F` | 🔴 | Calculate gyro filter values based on sliders without saving |
 | `MSP_CALCULATE_SIMPLIFIED_DTERM` | `0x90` | 🔴 | Calculate D term filter values based on sliders without saving |
 | `MSP_VALIDATE_SIMPLIFIED_TUNING` | `0x91` | 🔴 | Returns array of true/false showing which simplified tuning groups match values |
-| `MSP_STATUS_EX` | `0x96` | 🔴 | Cycletime, errors_count, CPU load, sensor present etc |
+| `MSP_STATUS_EX` | `0x96` | 🟢 | Betaflight status with PID and control-rate profile information |
 | `MSP_UID` | `0xA0` | 🟢 | Polling request and three device identifier words |
 | `MSP_GPSSVINFO` | `0xA4` | 🔴 | Get Signal Strength (only U-Blox) |
 | `MSP_GPSSTATISTICS` | `0xA6` | 🔴 | Get GPS debugging data |

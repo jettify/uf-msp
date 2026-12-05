@@ -7,6 +7,7 @@ use crate::codec::PayloadReader;
 use crate::codec::PayloadWriter;
 use crate::commands::MSP_API_VERSION;
 use crate::commands::MSP_BOARD_INFO;
+use crate::commands::MSP_BUILD_INFO;
 use crate::commands::MSP_FC_VARIANT;
 use crate::commands::MSP_FC_VERSION;
 use crate::commands::MSP_FEATURE_CONFIG;
@@ -14,6 +15,7 @@ use crate::commands::MSP_NAME;
 use crate::commands::MSP_REBOOT;
 use crate::commands::MSP_SET_NAME;
 use crate::commands::MSP_STATUS;
+use crate::commands::MSP_STATUS_EX;
 use crate::commands::MSP_UID;
 
 /// Maximum craft name length in bytes transmitted by `MSP_NAME` / `MSP_SET_NAME`.
@@ -196,6 +198,104 @@ impl MspPayload for MspBoardInfo {
         }
         if let Some(name) = self.target_name() {
             writer.write_len_prefixed_str(name)?;
+        }
+        Ok(writer.written())
+    }
+}
+
+/// Maximum build option IDs in a standard MSPv1 build-info response.
+pub const MAX_BUILD_OPTIONS: usize = (254 - 26) / 2;
+
+/// `MSP_BUILD_INFO` response, including the build option IDs sent by API 1.46+.
+///
+/// This owned payload can exceed the 64-byte budget for high-rate packet enums.
+/// Decode it on demand with [`Self::try_from`] or
+/// [`MspParser::decode_matching::<MspBuildInfo>`](crate::MspParser::decode_matching).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct MspBuildInfo {
+    pub build_date: [u8; 11],
+    pub build_time: [u8; 8],
+    pub git_revision: [u8; 7],
+    build_options: heapless::Vec<u16, MAX_BUILD_OPTIONS, u8>,
+}
+
+impl MspBuildInfo {
+    #[must_use]
+    pub const fn new(build_date: [u8; 11], build_time: [u8; 8], git_revision: [u8; 7]) -> Self {
+        Self {
+            build_date,
+            build_time,
+            git_revision,
+            build_options: heapless::Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn build_options(&self) -> &[u16] {
+        self.build_options.as_slice()
+    }
+
+    /// Replaces the build options.
+    ///
+    /// # Errors
+    /// Returns a capacity error if the input exceeds [`MAX_BUILD_OPTIONS`].
+    /// On error, the previous build options are preserved.
+    pub fn set_build_options(&mut self, options: &[u16]) -> Result<(), CapacityError> {
+        self.build_options = heapless::Vec::from_slice(options)
+            .map_err(|_capacity_error| CapacityError::new(MAX_BUILD_OPTIONS, options.len()))?;
+        Ok(())
+    }
+}
+
+impl MspPayload for MspBuildInfo {
+    const COMMAND_ID: u16 = MSP_BUILD_INFO;
+    const MIN_PAYLOAD_SIZE: usize = 26;
+
+    fn payload_size(&self) -> usize {
+        Self::MIN_PAYLOAD_SIZE.saturating_add(self.build_options.len().saturating_mul(2))
+    }
+
+    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
+        let mut reader =
+            PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
+        let option_bytes = data.len().saturating_sub(Self::MIN_PAYLOAD_SIZE);
+        if option_bytes % 2 != 0 {
+            return Err(MspDecodeError::InvalidPayload {
+                command_id: Self::COMMAND_ID,
+            });
+        }
+        let requested = option_bytes / 2;
+        let capacity_error = MspDecodeError::CapacityExceeded {
+            command_id: Self::COMMAND_ID,
+            capacity: MAX_BUILD_OPTIONS,
+            requested,
+        };
+        if requested > MAX_BUILD_OPTIONS {
+            return Err(capacity_error);
+        }
+
+        let mut result = Self::new(
+            reader.read_array()?,
+            reader.read_array()?,
+            reader.read_array()?,
+        );
+        for _ in 0..requested {
+            result
+                .build_options
+                .push(reader.read_u16()?)
+                .map_err(|_capacity_error| capacity_error)?;
+        }
+        Ok(result)
+    }
+
+    fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+        let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
+        writer.write_bytes(&self.build_date)?;
+        writer.write_bytes(&self.build_time)?;
+        writer.write_bytes(&self.git_revision)?;
+        for &option in self.build_options() {
+            writer.write_u16(option)?;
         }
         Ok(writer.written())
     }
@@ -456,129 +556,355 @@ pub struct MspStatus {
     pub extended: Option<MspStatusExtended>,
 }
 
-impl MspPayload for MspStatus {
-    const COMMAND_ID: u16 = MSP_STATUS;
-    const MIN_PAYLOAD_SIZE: usize = 11;
+const STATUS_PREFIX_SIZE: usize = 11;
+const STATUS_EXTENSION_MIN_SIZE: usize = 11;
 
-    fn payload_size(&self) -> usize {
-        let Some(ext) = &self.extended else {
-            return Self::MIN_PAYLOAD_SIZE;
-        };
-        let tail_size = ext.tail.as_ref().map_or(0, MspStatusTail::encoded_size);
-        const EXTENDED_MIN_PAYLOAD_SIZE: usize = MspStatus::MIN_PAYLOAD_SIZE + 5 + 6;
-        EXTENDED_MIN_PAYLOAD_SIZE
-            .saturating_add(ext.flight_mode_flags_ext.len())
-            .saturating_add(tail_size)
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+struct StatusPrefix {
+    cycle_time_us: u16,
+    i2c_error_count: u16,
+    sensors: u16,
+    flight_mode_flags: u32,
+    current_pid_profile_index: u8,
+}
+
+impl StatusPrefix {
+    fn read(reader: &mut PayloadReader<'_>) -> Result<Self, MspDecodeError> {
+        Ok(Self {
+            cycle_time_us: reader.read_u16()?,
+            i2c_error_count: reader.read_u16()?,
+            sensors: reader.read_u16()?,
+            flight_mode_flags: reader.read_u32()?,
+            current_pid_profile_index: reader.read_u8()?,
+        })
     }
 
-    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
-        let mut reader =
-            PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
-        let cycle_time_us = reader.read_u16()?;
-        let i2c_error_count = reader.read_u16()?;
-        let sensors = reader.read_u16()?;
-        let flight_mode_flags = reader.read_u32()?;
-        let current_pid_profile_index = reader.read_u8()?;
+    fn write(&self, writer: &mut PayloadWriter<'_>) -> Result<(), MspEncodeError> {
+        writer.write_u16(self.cycle_time_us)?;
+        writer.write_u16(self.i2c_error_count)?;
+        writer.write_u16(self.sensors)?;
+        writer.write_u32(self.flight_mode_flags)?;
+        writer.write_u8(self.current_pid_profile_index)
+    }
+}
 
-        let extended = if reader.remaining_len() >= 11 {
-            let average_system_load_percent = reader.read_u16()?;
-            let gyro_cycle_time = reader.read_u16()?;
-            let ext_len = usize::from(reader.read_u8()? & 0x0F);
-            let flight_mode_flags_ext = reader.read_vec(ext_len)?;
-            let arming_disable_flags_count = reader.read_u8()?;
-            let arming_disable_flags = reader.read_u32()?;
-            let config_state_flags = reader.read_u8()?;
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+struct StatusBody {
+    flight_mode_flags_ext: heapless::Vec<u8, MAX_FLIGHT_MODE_EXT_BYTES, u8>,
+    arming_disable_flags_count: u8,
+    arming_disable_flags: u32,
+    config_state_flags: u8,
+    tail: Option<MspStatusTail>,
+}
 
-            let tail = if reader.remaining_len() >= 5 {
-                let core_temp_celsius = reader.read_i16()?;
-                let control_rate_profile_count = reader.read_u8()?;
-                let battery_profile_count = reader.read_u8()?;
-                let current_battery_profile_index = reader.read_u8()?;
-                Some(MspStatusTail::BatteryProfile {
-                    core_temp_celsius,
-                    control_rate_profile_count,
-                    battery_profile_count,
-                    current_battery_profile_index,
-                })
-            } else if reader.remaining_len() >= 3 {
-                let core_temp_celsius = reader.read_i16()?;
-                let control_rate_profile_count = reader.read_u8()?;
-                Some(MspStatusTail::ControlRateProfileCount {
-                    core_temp_celsius,
-                    control_rate_profile_count,
-                })
-            } else if reader.remaining_len() >= 2 {
-                let core_temp_celsius = reader.read_i16()?;
-                Some(MspStatusTail::CoreTemp { core_temp_celsius })
-            } else {
-                None
-            };
-
-            Some(MspStatusExtended {
-                average_system_load_percent,
-                gyro_cycle_time,
-                flight_mode_flags_ext,
-                arming_disable_flags_count,
-                arming_disable_flags,
-                config_state_flags,
-                tail,
+impl StatusBody {
+    fn read(reader: &mut PayloadReader<'_>) -> Result<Self, MspDecodeError> {
+        let ext_len = usize::from(reader.read_u8()? & 0x0f);
+        let flight_mode_flags_ext = reader.read_vec(ext_len)?;
+        let arming_disable_flags_count = reader.read_u8()?;
+        let arming_disable_flags = reader.read_u32()?;
+        let config_state_flags = reader.read_u8()?;
+        let tail = if reader.remaining_len() >= 5 {
+            let core_temp_celsius = reader.read_i16()?;
+            let control_rate_profile_count = reader.read_u8()?;
+            let battery_profile_count = reader.read_u8()?;
+            let current_battery_profile_index = reader.read_u8()?;
+            Some(MspStatusTail::BatteryProfile {
+                core_temp_celsius,
+                control_rate_profile_count,
+                battery_profile_count,
+                current_battery_profile_index,
             })
+        } else if reader.remaining_len() >= 3 {
+            let core_temp_celsius = reader.read_i16()?;
+            let control_rate_profile_count = reader.read_u8()?;
+            Some(MspStatusTail::ControlRateProfileCount {
+                core_temp_celsius,
+                control_rate_profile_count,
+            })
+        } else if reader.remaining_len() >= 2 {
+            let core_temp_celsius = reader.read_i16()?;
+            Some(MspStatusTail::CoreTemp { core_temp_celsius })
         } else {
             None
         };
 
         Ok(Self {
-            cycle_time_us,
-            i2c_error_count,
-            sensors,
-            flight_mode_flags,
-            current_pid_profile_index,
+            flight_mode_flags_ext,
+            arming_disable_flags_count,
+            arming_disable_flags,
+            config_state_flags,
+            tail,
+        })
+    }
+}
+
+fn write_status_body(
+    writer: &mut PayloadWriter<'_>,
+    flight_mode_flags_ext: &[u8],
+    arming_disable_flags_count: u8,
+    arming_disable_flags: u32,
+    config_state_flags: u8,
+    tail: Option<&MspStatusTail>,
+) -> Result<(), MspEncodeError> {
+    writer.write_len_prefixed_bytes(flight_mode_flags_ext)?;
+    writer.write_u8(arming_disable_flags_count)?;
+    writer.write_u32(arming_disable_flags)?;
+    writer.write_u8(config_state_flags)?;
+    if let Some(tail) = tail {
+        match *tail {
+            MspStatusTail::CoreTemp { core_temp_celsius } => {
+                writer.write_i16(core_temp_celsius)?;
+            }
+            MspStatusTail::ControlRateProfileCount {
+                core_temp_celsius,
+                control_rate_profile_count,
+            } => {
+                writer.write_i16(core_temp_celsius)?;
+                writer.write_u8(control_rate_profile_count)?;
+            }
+            MspStatusTail::BatteryProfile {
+                core_temp_celsius,
+                control_rate_profile_count,
+                battery_profile_count,
+                current_battery_profile_index,
+            } => {
+                writer.write_i16(core_temp_celsius)?;
+                writer.write_u8(control_rate_profile_count)?;
+                writer.write_u8(battery_profile_count)?;
+                writer.write_u8(current_battery_profile_index)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+impl From<MspStatusExtended> for StatusBody {
+    fn from(extended: MspStatusExtended) -> Self {
+        Self {
+            flight_mode_flags_ext: extended.flight_mode_flags_ext,
+            arming_disable_flags_count: extended.arming_disable_flags_count,
+            arming_disable_flags: extended.arming_disable_flags,
+            config_state_flags: extended.config_state_flags,
+            tail: extended.tail,
+        }
+    }
+}
+
+fn extended_status_size(flags: &[u8], tail: Option<&MspStatusTail>) -> usize {
+    (STATUS_PREFIX_SIZE + STATUS_EXTENSION_MIN_SIZE)
+        .saturating_add(flags.len())
+        .saturating_add(tail.map_or(0, MspStatusTail::encoded_size))
+}
+
+impl MspPayload for MspStatus {
+    const COMMAND_ID: u16 = MSP_STATUS;
+    const MIN_PAYLOAD_SIZE: usize = STATUS_PREFIX_SIZE;
+
+    fn payload_size(&self) -> usize {
+        self.extended
+            .as_ref()
+            .map_or(Self::MIN_PAYLOAD_SIZE, |ext| {
+                extended_status_size(ext.flight_mode_flags_ext(), ext.tail.as_ref())
+            })
+    }
+
+    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
+        let mut reader =
+            PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
+        let prefix = StatusPrefix::read(&mut reader)?;
+        let extended = if reader.remaining_len() >= STATUS_EXTENSION_MIN_SIZE {
+            let average_system_load_percent = reader.read_u16()?;
+            let gyro_cycle_time = reader.read_u16()?;
+            let body = StatusBody::read(&mut reader)?;
+            Some(MspStatusExtended {
+                average_system_load_percent,
+                gyro_cycle_time,
+                flight_mode_flags_ext: body.flight_mode_flags_ext,
+                arming_disable_flags_count: body.arming_disable_flags_count,
+                arming_disable_flags: body.arming_disable_flags,
+                config_state_flags: body.config_state_flags,
+                tail: body.tail,
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            cycle_time_us: prefix.cycle_time_us,
+            i2c_error_count: prefix.i2c_error_count,
+            sensors: prefix.sensors,
+            flight_mode_flags: prefix.flight_mode_flags,
+            current_pid_profile_index: prefix.current_pid_profile_index,
             extended,
         })
     }
 
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
         let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
-        writer.write_u16(self.cycle_time_us)?;
-        writer.write_u16(self.i2c_error_count)?;
-        writer.write_u16(self.sensors)?;
-        writer.write_u32(self.flight_mode_flags)?;
-        writer.write_u8(self.current_pid_profile_index)?;
-
+        StatusPrefix {
+            cycle_time_us: self.cycle_time_us,
+            i2c_error_count: self.i2c_error_count,
+            sensors: self.sensors,
+            flight_mode_flags: self.flight_mode_flags,
+            current_pid_profile_index: self.current_pid_profile_index,
+        }
+        .write(&mut writer)?;
         if let Some(ext) = &self.extended {
             writer.write_u16(ext.average_system_load_percent)?;
             writer.write_u16(ext.gyro_cycle_time)?;
-            writer.write_len_prefixed_bytes(ext.flight_mode_flags_ext())?;
-            writer.write_u8(ext.arming_disable_flags_count)?;
-            writer.write_u32(ext.arming_disable_flags)?;
-            writer.write_u8(ext.config_state_flags)?;
-
-            if let Some(tail) = &ext.tail {
-                match *tail {
-                    MspStatusTail::CoreTemp { core_temp_celsius } => {
-                        writer.write_i16(core_temp_celsius)?;
-                    }
-                    MspStatusTail::ControlRateProfileCount {
-                        core_temp_celsius,
-                        control_rate_profile_count,
-                    } => {
-                        writer.write_i16(core_temp_celsius)?;
-                        writer.write_u8(control_rate_profile_count)?;
-                    }
-                    MspStatusTail::BatteryProfile {
-                        core_temp_celsius,
-                        control_rate_profile_count,
-                        battery_profile_count,
-                        current_battery_profile_index,
-                    } => {
-                        writer.write_i16(core_temp_celsius)?;
-                        writer.write_u8(control_rate_profile_count)?;
-                        writer.write_u8(battery_profile_count)?;
-                        writer.write_u8(current_battery_profile_index)?;
-                    }
-                }
-            }
+            write_status_body(
+                &mut writer,
+                ext.flight_mode_flags_ext(),
+                ext.arming_disable_flags_count,
+                ext.arming_disable_flags,
+                ext.config_state_flags,
+                ext.tail.as_ref(),
+            )?;
         }
+        Ok(writer.written())
+    }
+}
+
+/// Betaflight `MSP_STATUS_EX` response with the arming and configuration flags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct MspStatusEx {
+    prefix: StatusPrefix,
+    average_system_load_percent: u16,
+    pid_profile_count: u8,
+    current_control_rate_profile_index: u8,
+    body: StatusBody,
+}
+
+impl MspStatusEx {
+    /// Converts the common status fields into an extended-status reply.
+    ///
+    /// If the input has only the classic status prefix, the additional fields
+    /// start at their default values.
+    #[must_use]
+    pub fn from_status(
+        status: MspStatus,
+        pid_profile_count: u8,
+        current_control_rate_profile_index: u8,
+    ) -> Self {
+        let extended = status.extended.unwrap_or_default();
+        Self {
+            prefix: StatusPrefix {
+                cycle_time_us: status.cycle_time_us,
+                i2c_error_count: status.i2c_error_count,
+                sensors: status.sensors,
+                flight_mode_flags: status.flight_mode_flags,
+                current_pid_profile_index: status.current_pid_profile_index,
+            },
+            average_system_load_percent: extended.average_system_load_percent,
+            pid_profile_count,
+            current_control_rate_profile_index,
+            body: StatusBody::from(extended),
+        }
+    }
+
+    #[must_use]
+    pub const fn cycle_time_us(&self) -> u16 {
+        self.prefix.cycle_time_us
+    }
+
+    #[must_use]
+    pub const fn i2c_error_count(&self) -> u16 {
+        self.prefix.i2c_error_count
+    }
+
+    #[must_use]
+    pub const fn sensors(&self) -> u16 {
+        self.prefix.sensors
+    }
+
+    #[must_use]
+    pub const fn flight_mode_flags(&self) -> u32 {
+        self.prefix.flight_mode_flags
+    }
+
+    #[must_use]
+    pub const fn current_pid_profile_index(&self) -> u8 {
+        self.prefix.current_pid_profile_index
+    }
+
+    #[must_use]
+    pub const fn pid_profile_count(&self) -> u8 {
+        self.pid_profile_count
+    }
+
+    #[must_use]
+    pub const fn current_control_rate_profile_index(&self) -> u8 {
+        self.current_control_rate_profile_index
+    }
+
+    #[must_use]
+    pub const fn average_system_load_percent(&self) -> u16 {
+        self.average_system_load_percent
+    }
+
+    #[must_use]
+    pub const fn arming_disable_flags_count(&self) -> u8 {
+        self.body.arming_disable_flags_count
+    }
+
+    #[must_use]
+    pub const fn arming_disable_flags(&self) -> u32 {
+        self.body.arming_disable_flags
+    }
+
+    #[must_use]
+    pub const fn config_state_flags(&self) -> u8 {
+        self.body.config_state_flags
+    }
+
+    #[must_use]
+    pub fn flight_mode_flags_ext(&self) -> &[u8] {
+        self.body.flight_mode_flags_ext.as_slice()
+    }
+
+    #[must_use]
+    pub const fn tail(&self) -> Option<&MspStatusTail> {
+        self.body.tail.as_ref()
+    }
+}
+
+impl MspPayload for MspStatusEx {
+    const COMMAND_ID: u16 = MSP_STATUS_EX;
+    const MIN_PAYLOAD_SIZE: usize = STATUS_PREFIX_SIZE + STATUS_EXTENSION_MIN_SIZE;
+
+    fn payload_size(&self) -> usize {
+        extended_status_size(self.flight_mode_flags_ext(), self.tail())
+    }
+
+    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
+        let mut reader =
+            PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
+        Ok(Self {
+            prefix: StatusPrefix::read(&mut reader)?,
+            average_system_load_percent: reader.read_u16()?,
+            pid_profile_count: reader.read_u8()?,
+            current_control_rate_profile_index: reader.read_u8()?,
+            body: StatusBody::read(&mut reader)?,
+        })
+    }
+
+    fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+        let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
+        self.prefix.write(&mut writer)?;
+        writer.write_u16(self.average_system_load_percent)?;
+        writer.write_u8(self.pid_profile_count)?;
+        writer.write_u8(self.current_control_rate_profile_index)?;
+        write_status_body(
+            &mut writer,
+            self.flight_mode_flags_ext(),
+            self.arming_disable_flags_count(),
+            self.arming_disable_flags(),
+            self.config_state_flags(),
+            self.tail(),
+        )?;
         Ok(writer.written())
     }
 }
