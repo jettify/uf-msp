@@ -273,14 +273,14 @@ over MSP.
 | `MSP_PITOT` | `0xAA` | 🔴 | Pitot data |
 | `MSP_OSD_VIDEO_CONFIG` | `0xB4` | 🔴 | Get OSD video settings |
 | `MSP_SET_OSD_VIDEO_CONFIG` | `0xB5` | 🔴 | Set OSD video settings |
-| `MSP_DISPLAYPORT` | `0xB6` | 🔴 | External OSD displayport mode |
+| `MSP_DISPLAYPORT` | `0xB6` | 🟢 | Drawing and display setup operations (subcommands 0–6) |
 | `MSP_COPY_PROFILE` | `0xB7` | 🔴 | Copy settings between profiles |
 | `MSP_BEEPER_CONFIG` | `0xB8` | 🔴 | Get beeper configuration |
 | `MSP_SET_BEEPER_CONFIG` | `0xB9` | 🔴 | Set beeper configuration |
 | `MSP_SET_TX_INFO` | `0xBA` | 🔴 | Set runtime information from TX lua scripts |
 | `MSP_TX_INFO` | `0xBB` | 🔴 | Get runtime information for TX lua scripts |
-| `MSP_SET_OSD_CANVAS` | `0xBC` | 🔴 | Set OSD canvas size COLSxROWS |
-| `MSP_OSD_CANVAS` | `0xBD` | 🔴 | Get OSD canvas size COLSxROWS |
+| `MSP_SET_OSD_CANVAS` | `0xBC` | 🟢 | Canvas dimensions request and empty acknowledgment |
+| `MSP_OSD_CANVAS` | `0xBD` | 🟢 | Canvas polling request and dimensions reply |
 | `MSP_SET_RAW_RC` | `0xC8` | 🟢 | Owned setter request and ACK response decoding; up to 18 RC channels |
 | `MSP_SET_RAW_GPS` | `0xC9` | 🔴 | Fix, numsat, lat, lon, alt, speed |
 | `MSP_SET_PID` | `0xCA` | 🔴 | P I D coeff (9 are used currently) |

@@ -28,7 +28,7 @@ const EXTENDED_SIZE: usize = 8;
 /// OSD settings returned by `MSP_OSD_CONFIG`.
 ///
 /// Read replies with [`crate::MspParser::next`] and decode them with
-/// [`MspOsdConfig::try_from`]. This keeps the OSD storage out of [`crate::MspPacket`].
+/// [`MspOsdConfig::try_from`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspOsdConfig {

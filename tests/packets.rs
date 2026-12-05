@@ -9,17 +9,18 @@
     )
 )]
 
+use uf_msp::MspAck;
 use uf_msp::MspAltitude;
+use uf_msp::MspDecode;
 use uf_msp::MspAttitude;
 use uf_msp::MspDecodeError;
 use uf_msp::MspDirection;
 use uf_msp::MspEncodeError;
 use uf_msp::MspFrame;
-use uf_msp::MspMessage;
-use uf_msp::MspPacket;
 use uf_msp::MspParser;
 use uf_msp::MspPayload;
 use uf_msp::MspRawImu;
+use uf_msp::MspRequest;
 use uf_msp::MspVersion;
 use uf_msp::commands::MSP_ATTITUDE;
 use uf_msp::crc8_dvbs2_slice;
@@ -29,11 +30,13 @@ use uf_msp::write_request_to_buffer;
 
 const VERSIONS: [MspVersion; 3] = [MspVersion::V1, MspVersion::V2, MspVersion::V2OverV1];
 
-fn decode_owned_frames<'a, const N: usize>(
-    parser: &'a mut MspParser<N>,
-    input: &'a mut &[u8],
-) -> impl Iterator<Item = Result<MspPacket, MspDecodeError>> {
-    core::iter::from_fn(move || parser.next(input).map(MspPacket::try_from))
+macro_rules! assert_packets_roundtrip {
+    (&[ $(($message:expr, $bytes:expr $(,)?)),+ $(,)? ]) => {
+        assert_packets_roundtrip!(&VERSIONS, &[ $(($message, $bytes)),+ ]);
+    };
+    ($versions:expr, &[ $(($message:expr, $bytes:expr $(,)?)),+ $(,)? ] $(,)?) => {
+        $(assert_packet_roundtrip($versions, &$message, &$bytes);)+
+    };
 }
 
 fn wire(version: MspVersion, direction: u8, command: u16, payload: &[u8]) -> Vec<u8> {
@@ -79,307 +82,221 @@ fn wire(version: MspVersion, direction: u8, command: u16, payload: &[u8]) -> Vec
     }
 }
 
-fn samples() -> [(MspMessage, Vec<u8>); 3] {
+#[test]
+fn telemetry_responses_and_requests_across_formats_and_every_split() {
+    use uf_msp::commands::{MSP_ALTITUDE, MSP_RAW_IMU};
+
+    check_telemetry(
+        MspRequest::<MSP_ATTITUDE>,
+        MspAttitude {
+            roll_decidegrees: -1234,
+            pitch_decidegrees: 2345,
+            yaw_degrees: -180,
+        },
+        [-1234_i16, 2345, -180].map(i16::to_le_bytes).as_flattened(),
+    );
     let imu_values = [i16::MIN, i16::MAX, -1, 0, 1, -1234, 4321, -2, 256];
-    [
-        (
-            MspMessage::Attitude(MspAttitude {
-                roll_decidegrees: -1234,
-                pitch_decidegrees: 2345,
-                yaw_degrees: -180,
-            }),
-            [-1234_i16, 2345, -180]
-                .into_iter()
-                .flat_map(i16::to_le_bytes)
-                .collect(),
-        ),
-        (
-            MspMessage::RawImu(MspRawImu {
-                acc: [i16::MIN, i16::MAX, -1],
-                gyro: [0, 1, -1234],
-                mag: [4321, -2, 256],
-            }),
-            imu_values.into_iter().flat_map(i16::to_le_bytes).collect(),
-        ),
-        (
-            MspMessage::Altitude(MspAltitude {
-                altitude_cm: -123_456_789,
-                vario_cm_s: i16::MIN,
-            }),
-            (-123_456_789_i32)
-                .to_le_bytes()
-                .into_iter()
-                .chain(i16::MIN.to_le_bytes())
-                .collect(),
-        ),
-    ]
+    check_telemetry(
+        MspRequest::<MSP_RAW_IMU>,
+        MspRawImu {
+            acc: [i16::MIN, i16::MAX, -1],
+            gyro: [0, 1, -1234],
+            mag: [4321, -2, 256],
+        },
+        imu_values.map(i16::to_le_bytes).as_flattened(),
+    );
+    let altitude = (-123_456_789_i32)
+        .to_le_bytes()
+        .into_iter()
+        .chain(i16::MIN.to_le_bytes())
+        .collect::<Vec<_>>();
+    check_telemetry(
+        MspRequest::<MSP_ALTITUDE>,
+        MspAltitude {
+            altitude_cm: -123_456_789,
+            vario_cm_s: i16::MIN,
+        },
+        &altitude,
+    );
 }
 
-#[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "only the response variants in samples have request fixtures here"
-)]
-fn responses_and_requests_across_formats_and_every_split() {
+fn check_telemetry<const CMD: u16, P>(request: MspRequest<CMD>, response: P, payload: &[u8])
+where
+    P: MspPayload + Copy + PartialEq + core::fmt::Debug,
+    for<'a> P: TryFrom<&'a [u8], Error = MspDecodeError>,
+{
+    check_payload_codec(response, payload);
+    assert_eq!(P::try_from(payload), Ok(response));
     for version in VERSIONS {
-        for (response, payload) in samples() {
-            let request = match response {
-                MspMessage::Attitude(_) => MspMessage::AttitudeRequest,
-                MspMessage::RawImu(_) => MspMessage::RawImuRequest,
-                MspMessage::Altitude(_) => MspMessage::AltitudeRequest,
-                _ => unreachable!(),
-            };
-            for (direction, message, payload) in
-                [(b'>', response, payload.as_slice()), (b'<', request, &[])]
-            {
-                let command_id = message.command_id();
-                let bytes = wire(version, direction, command_id, payload);
-                let expected = MspPacket {
-                    version,
-                    flags: if version == MspVersion::V1 { 0 } else { 0xa5 },
-                    message,
-                };
-                assert_eq!(expected.command_id(), command_id);
-                assert_eq!(
-                    expected.direction(),
-                    if direction == b'<' {
-                        MspDirection::Request
-                    } else {
-                        MspDirection::Response
-                    }
-                );
-                assert_eq!(
-                    MspPacket::try_from(MspFrame::try_from(bytes.as_slice()).unwrap()).as_ref(),
-                    Ok(&expected)
-                );
-                let mut encoded = vec![0xee_u8; bytes.len() + 4];
-                assert_eq!(expected.to_bytes(&mut encoded), Ok(bytes.len()));
-                assert_eq!(&encoded[..bytes.len()], bytes.as_slice());
-                assert_eq!(&encoded[bytes.len()..], &[0xee; 4]);
-                for short_len in 0..bytes.len() {
-                    let mut short_buf = vec![0u8; short_len];
-                    assert_eq!(
-                        expected.to_bytes(&mut short_buf),
-                        Err(MspEncodeError::BufferTooSmall {
-                            required: bytes.len(),
-                            actual: short_len,
-                        })
-                    );
-                }
-                for split in 0..=bytes.len() {
-                    let mut parser = MspParser::<64>::new();
-                    let mut packets = Vec::new();
-                    for chunk in [&bytes[..split], &bytes[split..]] {
-                        let mut input = chunk;
-                        packets.extend(
-                            decode_owned_frames(&mut parser, &mut input).map(Result::unwrap),
-                        );
-                        assert_eq!(input, []);
-                    }
-                    assert_eq!(packets, core::slice::from_ref(&expected));
-                }
-                // Every byte can also arrive in its own transport chunk.
-                let mut parser = MspParser::<64>::new();
-                let packets: Vec<_> = bytes
-                    .chunks(1)
-                    .flat_map(|chunk| {
-                        decode_owned_frames(&mut parser, &mut &chunk[..]).collect::<Vec<_>>()
-                    })
-                    .collect();
-                assert_eq!(packets, [Ok(expected)]);
-            }
-        }
-    }
-}
+        for_each_split(version, &request, &[]);
+        for_each_split(version, &response, payload);
 
-#[test]
-fn extra_payload_is_ignored_but_still_checksummed() {
-    for version in VERSIONS {
-        for (message, mut payload) in samples() {
-            // Also exercises jumbo v1 and jumbo v2-over-v1 envelopes.
-            payload.extend_from_slice(&[0xab; 260]);
-            let bytes = wire(version, b'>', message.command_id(), &payload);
-            let packet =
-                MspPacket::try_from(MspFrame::try_from(bytes.as_slice()).unwrap()).unwrap();
-            assert_eq!(packet.message, message);
-            for split in 0..=bytes.len() {
-                let mut parser = MspParser::<512>::new();
-                let mut packets = Vec::new();
-                for chunk in [&bytes[..split], &bytes[split..]] {
-                    packets.extend(decode_owned_frames(&mut parser, &mut &chunk[..]));
-                }
-                assert_eq!(packets.len(), 1);
-                assert_eq!(packets[0].as_ref(), Ok(&packet));
-            }
-            let mut corrupt = bytes.clone();
-            // Last payload byte, before native CRC or outer XOR.
-            let index = corrupt.len()
-                - if version == MspVersion::V2OverV1 {
-                    3
-                } else {
-                    2
-                };
-            corrupt[index] ^= 1;
-            assert!(MspFrame::try_from(corrupt.as_slice()).is_err());
-            let mut stream = corrupt;
-            stream.extend_from_slice(&bytes);
+        // Extra fixed-prefix response bytes remain covered by the checksums,
+        // including in jumbo v1 and jumbo v2-over-v1 envelopes.
+        let mut extended = payload.to_vec();
+        extended.extend_from_slice(&[0xab; 260]);
+        let bytes = wire(version, b'>', CMD, &extended);
+        assert_eq!(P::decode_frame(MspFrame::try_from(bytes.as_slice()).unwrap()), Some(Ok(response)));
+        for split in 0..=bytes.len() {
             let mut parser = MspParser::<512>::new();
-            assert_eq!(
-                decode_owned_frames(&mut parser, &mut stream.as_slice()).collect::<Vec<_>>(),
-                [Ok(packet)]
-            );
-
-            let request = wire(version, b'<', message.command_id(), &payload);
-            let decoded =
-                MspPacket::try_from(MspFrame::try_from(request.as_slice()).unwrap()).unwrap();
-            assert_eq!(decoded.direction(), MspDirection::Request);
-            assert_eq!(decoded.command_id(), message.command_id());
+            let (first, second) = bytes.split_at(split);
+            let mut results = parser.decode_matching::<P>(&mut { first }).collect::<Vec<_>>();
+            results.extend(parser.decode_matching::<P>(&mut { second }));
+            assert_eq!(results, [Ok(response)]);
         }
-    }
-}
+        let mut corrupt = bytes.clone();
+        let offset = if version == MspVersion::V2OverV1 { 3 } else { 2 };
+        let index = corrupt.len() - offset;
+        *corrupt.get_mut(index).unwrap() ^= 1;
+        assert!(MspFrame::try_from(corrupt.as_slice()).is_err());
+        corrupt.extend_from_slice(&bytes);
+        assert_eq!(
+            MspParser::<512>::new().decode_matching::<P>(&mut corrupt.as_slice()).collect::<Vec<_>>(),
+            [Ok(response)]
+        );
 
-#[test]
-fn short_payloads_and_remote_errors_are_reported_and_consumed() {
-    for version in VERSIONS {
-        for (message, payload) in samples() {
-            let command_id = message.command_id();
-            let good = wire(version, b'>', command_id, &payload);
-            let mut stream = Vec::new();
-            let mut expected = Vec::new();
-            for length in 0..payload.len() {
-                stream.extend(wire(version, b'>', command_id, &payload[..length]));
-                expected.push(Err(MspDecodeError::PayloadTooShort {
-                    command_id,
-                    required: payload.len(),
-                    actual: length,
-                }));
-            }
-            stream.extend(wire(version, b'!', command_id, &[]));
-            expected.push(Err(MspDecodeError::RemoteError { command_id }));
-            stream.extend(good);
-            expected.push(Ok(MspPacket {
-                version,
-                flags: if version == MspVersion::V1 { 0 } else { 0xa5 },
-                message,
+        let mut stream = Vec::new();
+        let mut expected = Vec::new();
+        for length in 0..payload.len() {
+            stream.extend(wire(version, b'>', CMD, payload.get(..length).unwrap()));
+            expected.push(Err(MspDecodeError::PayloadTooShort {
+                command_id: CMD,
+                required: payload.len(),
+                actual: length,
             }));
-            let mut parser = MspParser::<64>::new();
-            let mut input = stream.as_slice();
-            assert_eq!(
-                decode_owned_frames(&mut parser, &mut input).collect::<Vec<_>>(),
-                expected
-            );
-            assert_eq!(input, []);
         }
+        stream.extend(wire(version, b'!', CMD, &[]));
+        expected.push(Err(MspDecodeError::RemoteError { command_id: CMD }));
+        stream.extend(wire(version, b'>', CMD, payload));
+        expected.push(Ok(response));
+        let mut input = stream.as_slice();
+        assert_eq!(
+            MspParser::<64>::new().decode_matching::<P>(&mut input).collect::<Vec<_>>(),
+            expected
+        );
+        assert!(input.is_empty());
     }
 }
 
+fn for_each_split<P>(version: MspVersion, payload: &P, expected_payload: &[u8])
+where
+    P: MspPayload + PartialEq + core::fmt::Debug,
+{
+    let bytes = check_frame_roundtrip(version, payload, expected_payload);
+    let mut encoded = vec![0xee; bytes.len() + 4];
+    let flags = frame_flags(version);
+    assert_eq!(
+        write_packet_to_buffer(&mut encoded, version, P::DIRECTION, flags, payload),
+        Ok(bytes.len())
+    );
+    let (written, trailing) = encoded.split_at(bytes.len());
+    assert_eq!(written, bytes);
+    assert_eq!(trailing, &[0xee; 4]);
+    for short_len in 0..bytes.len() {
+        let mut short_buf = vec![0; short_len];
+        assert_eq!(
+            write_packet_to_buffer(&mut short_buf, version, P::DIRECTION, flags, payload),
+            Err(MspEncodeError::BufferTooSmall { required: bytes.len(), actual: short_len })
+        );
+    }
+    for split in 0..=bytes.len() {
+        let mut parser = MspParser::<64>::new();
+        let (first, second) = bytes.split_at(split);
+        let mut packets = Vec::new();
+        for mut chunk in [first, second] {
+            packets.extend(parser.decode_matching::<P>(&mut chunk).map(Result::unwrap));
+            assert!(chunk.is_empty());
+        }
+        assert_eq!(packets, core::slice::from_ref(payload));
+    }
+    let mut parser = MspParser::<64>::new();
+    let packets: Vec<_> = bytes.chunks(1).flat_map(|mut chunk| {
+        parser.decode_matching::<P>(&mut chunk).map(Result::unwrap).collect::<Vec<_>>()
+    }).collect();
+    assert_eq!(packets, core::slice::from_ref(payload));
+}
+
 #[test]
-fn unsupported_commands_take_precedence_and_iteration_continues() {
+fn unrelated_commands_are_skipped_and_iteration_continues() {
     for version in VERSIONS {
         let mut stream = b"noise".to_vec();
         for direction in *b"<>!" {
             stream.extend(wire(version, direction, 42, &[]));
         }
-        stream.extend(wire(version, b'<', 108, &[]));
+        stream.extend(wire(version, b'<', MSP_ATTITUDE, &[]));
         let mut parser = MspParser::<64>::new();
         let mut input = stream.as_slice();
-        let mut packets = decode_owned_frames(&mut parser, &mut input);
-        for _ in 0..3 {
-            assert_eq!(
-                packets.next(),
-                Some(Err(MspDecodeError::UnsupportedCommand { command_id: 42 }))
-            );
-        }
-        assert_eq!(
-            packets.next().unwrap().unwrap().message,
-            MspMessage::AttitudeRequest
-        );
+        let mut packets = parser.decode_matching::<MspRequest<MSP_ATTITUDE>>(&mut input);
+        assert_eq!(packets.next(), Some(Ok(MspRequest::<MSP_ATTITUDE>)));
         assert_eq!(packets.next(), None);
         assert_eq!(packets.next(), None);
         assert_eq!(packets.next(), None);
     }
-    let bytes = wire(MspVersion::V2, b'>', 0x3012, &[]);
-    assert_eq!(
-        MspPacket::try_from(MspFrame::try_from(bytes.as_slice()).unwrap()),
-        Err(MspDecodeError::UnsupportedCommand { command_id: 0x3012 })
-    );
 }
 
 #[test]
-fn early_drop_preserves_cursor_and_owned_packets_survive_parser_reuse() {
-    let first = wire(MspVersion::V2, b'<', 108, &[]);
-    let second = wire(MspVersion::V1, b'<', 109, &[]);
-    let mut stream = first.clone();
+fn early_drop_preserves_cursor_and_owned_payloads_survive_parser_reuse() {
+    use uf_msp::commands::MSP_ALTITUDE;
+
+    let attitude = MspAttitude { roll_decidegrees: 1, pitch_decidegrees: 2, yaw_degrees: 3 };
+    let mut stream = wire(MspVersion::V2, b'>', MSP_ATTITUDE, &[1, 0, 2, 0, 3, 0]);
+    let second = wire(MspVersion::V1, b'<', MSP_ALTITUDE, &[]);
     stream.extend_from_slice(&second);
     let mut parser = MspParser::<64>::new();
     let mut input = stream.as_slice();
-    let owned = decode_owned_frames(&mut parser, &mut input)
-        .next()
-        .unwrap()
-        .unwrap();
+    let owned = parser.decode_matching::<MspAttitude>(&mut input).next().unwrap();
     assert_eq!(input, second);
-    let other = parser.next_packet(&mut input).unwrap().unwrap();
+    let next = parser.decode_matching::<MspRequest<MSP_ALTITUDE>>(&mut input).next();
     parser.reset();
     drop(stream);
-    assert_eq!(owned.message, MspMessage::AttitudeRequest);
-    assert_eq!(other.message, MspMessage::AltitudeRequest);
+    assert_eq!(owned, Ok(attitude));
+    assert_eq!(next, Some(Ok(MspRequest::<MSP_ALTITUDE>)));
 }
 
 #[test]
 fn oversized_split_frames_follow_existing_spill_rules() {
-    let large = wire(MspVersion::V2, b'<', 108, &[0; 64]);
+    use uf_msp::commands::MSP_ALTITUDE;
+
+    let payload = [0; 64];
+    let large = wire(MspVersion::V2, b'<', MSP_ATTITUDE, &payload);
     let mut parser = MspParser::<9>::new();
     // Contiguous frames need not fit the spill buffer.
-    assert_eq!(
-        parser
-            .next_packet(&mut large.as_slice())
-            .unwrap()
-            .unwrap()
-            .message,
-        MspMessage::AttitudeRequest
-    );
-    let good = wire(MspVersion::V2, b'<', 109, &[]);
+    assert_eq!(parser.next(&mut large.as_slice()).unwrap().payload(), payload);
+
+    let good = wire(MspVersion::V2, b'<', MSP_ALTITUDE, &[]);
     for split in 1..large.len() {
         parser.reset();
-        assert_eq!(parser.next_packet(&mut &large[..split]), Ok(None));
-        let mut tail = large[split..].to_vec();
+        let (first, second) = large.split_at(split);
+        assert!(parser.next(&mut { first }).is_none());
+        let mut tail = second.to_vec();
         tail.extend_from_slice(&good);
-        let packets: Vec<_> = decode_owned_frames(&mut parser, &mut tail.as_slice()).collect();
-        assert_eq!(packets.len(), 1);
-        assert_eq!(
-            packets[0].as_ref().unwrap().message,
-            MspMessage::AltitudeRequest
-        );
+        let mut tail = tail.as_slice();
+        let frame = parser.next(&mut tail).unwrap();
+        assert_eq!(MspRequest::<MSP_ALTITUDE>::decode_frame(frame), Some(Ok(MspRequest::<MSP_ALTITUDE>)));
+        assert!(parser.next(&mut tail).is_none());
     }
 }
 
 #[test]
 fn iterator_drains_buffered_frames_recovered_from_corrupt_envelope() {
-    let first = wire(MspVersion::V2, b'<', 108, &[]);
-    let second = wire(MspVersion::V1, b'<', 109, &[]);
-    let mut payload = first;
-    payload.extend(second);
+    use uf_msp::commands::MSP_ALTITUDE;
+
+    let mut payload = wire(MspVersion::V2, b'<', MSP_ATTITUDE, &[]);
+    payload.extend(wire(MspVersion::V1, b'<', MSP_ALTITUDE, &[]));
     let mut outer = wire(MspVersion::V2, b'>', 42, &payload);
     *outer.last_mut().unwrap() ^= 1;
 
     let mut parser = MspParser::<64>::new();
-    assert_eq!(parser.next_packet(&mut &outer[..4]), Ok(None));
-    let mut input = &outer[4..];
-    {
-        let mut packets = decode_owned_frames(&mut parser, &mut input);
-        assert_eq!(
-            packets.next().unwrap().unwrap().message,
-            MspMessage::AttitudeRequest
-        );
-    }
-    // Recovery already consumed the transport input, but a second frame remains
-    // in the spill buffer. A fresh iterator must drain it even with empty input.
-    assert_eq!(input, []);
-    let mut packets = decode_owned_frames(&mut parser, &mut input);
+    let (head, mut input) = outer.split_at(4);
+    assert!(parser.next(&mut { head }).is_none());
     assert_eq!(
-        packets.next().unwrap().unwrap().message,
-        MspMessage::AltitudeRequest
+        parser.decode_matching::<MspRequest<MSP_ATTITUDE>>(&mut input).next(),
+        Some(Ok(MspRequest::<MSP_ATTITUDE>))
     );
+    // Recovery consumed the transport input, but the spill buffer holds another frame.
+    assert!(input.is_empty());
+    let mut packets = parser.decode_matching::<MspRequest<MSP_ALTITUDE>>(&mut input);
+    assert_eq!(packets.next(), Some(Ok(MspRequest::<MSP_ALTITUDE>)));
     assert_eq!(packets.next(), None);
     assert_eq!(packets.next(), None);
 }
@@ -492,28 +409,25 @@ fn errors_implement_display_and_error_trait() {
 
 #[test]
 fn manual_decoding_with_question_mark() {
-    fn decode(
+    fn decode<P: MspDecode>(
         parser: &mut MspParser<64>,
         input: &mut &[u8],
-    ) -> Result<Option<MspPacket>, MspDecodeError> {
+    ) -> Result<Option<P>, MspDecodeError> {
         let Some(frame) = parser.next(input) else {
             return Ok(None);
         };
-        Ok(Some(MspPacket::try_from(frame)?))
+        Ok(P::decode_frame(frame).transpose()?)
     }
 
     let mut parser = MspParser::<64>::new();
     let request = wire(MspVersion::V2, b'<', MSP_ATTITUDE, &[]);
     assert_eq!(
-        decode(&mut parser, &mut request.as_slice())
-            .unwrap()
-            .unwrap()
-            .message,
-        MspMessage::AttitudeRequest
+        decode(&mut parser, &mut request.as_slice()),
+        Ok(Some(MspRequest::<MSP_ATTITUDE>))
     );
     let short = wire(MspVersion::V2, b'>', MSP_ATTITUDE, &[]);
     assert_eq!(
-        decode(&mut parser, &mut short.as_slice()),
+        decode::<MspAttitude>(&mut parser, &mut short.as_slice()),
         Err(MspDecodeError::PayloadTooShort {
             command_id: MSP_ATTITUDE,
             required: 6,
@@ -603,9 +517,6 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MspRawImu::MIN_PAYLOAD_SIZE, 18);
     assert_eq!(MspAttitude::MIN_PAYLOAD_SIZE, 6);
     assert_eq!(MspAltitude::MIN_PAYLOAD_SIZE, 6);
-    assert_eq!(MspMessage::RawImuRequest.command_id(), MSP_RAW_IMU);
-    assert_eq!(MspMessage::AttitudeRequest.command_id(), MSP_ATTITUDE);
-    assert_eq!(MspMessage::AltitudeRequest.command_id(), MSP_ALTITUDE);
 }
 
 fn check_payload_codec<P>(expected: P, wire_bytes: &[u8])
@@ -648,31 +559,6 @@ where
                 actual: short_len,
             })
         );
-    }
-}
-
-#[test]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "only the response variants in samples have payload fixtures here"
-)]
-fn per_message_payload_codecs_roundtrip_and_check_lengths() {
-    for (message, payload) in samples() {
-        match message {
-            MspMessage::Attitude(expected) => {
-                check_payload_codec(expected, &payload);
-                assert_eq!(MspAttitude::try_from(payload.as_slice()), Ok(expected));
-            }
-            MspMessage::RawImu(expected) => {
-                check_payload_codec(expected, &payload);
-                assert_eq!(MspRawImu::try_from(payload.as_slice()), Ok(expected));
-            }
-            MspMessage::Altitude(expected) => {
-                check_payload_codec(expected, &payload);
-                assert_eq!(MspAltitude::try_from(payload.as_slice()), Ok(expected));
-            }
-            _ => unreachable!(),
-        }
     }
 }
 
@@ -785,8 +671,8 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::MspAltitudeWithBarometer>();
     assert_defmt_format::<uf_msp::MspPx4RawGps>();
     assert_defmt_format::<uf_msp::MspPx4Status>();
-    assert_defmt_format::<MspMessage>();
-    assert_defmt_format::<MspPacket>();
+    assert_defmt_format::<MspRequest<MSP_ATTITUDE>>();
+    assert_defmt_format::<MspAck<MSP_ATTITUDE>>();
     assert_defmt_format::<MspDecodeError>();
     assert_defmt_format::<MspEncodeError>();
     assert_defmt_format::<uf_msp::CapacityError>();
@@ -923,12 +809,6 @@ fn osd_config_replies_match_betaflight_layouts() {
             let bytes = wire(version, b'>', MSP_OSD_CONFIG, payload);
             let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
             assert_eq!(MspOsdConfig::try_from(frame).as_ref(), Ok(config));
-            assert_eq!(
-                MspPacket::try_from(frame),
-                Err(MspDecodeError::UnsupportedCommand {
-                    command_id: MSP_OSD_CONFIG
-                })
-            );
             let mut encoded = [0; 64];
             assert_eq!(
                 write_packet_to_buffer(
@@ -969,18 +849,16 @@ fn osd_config_requests_and_ack_match_betaflight_layouts() {
         0x34, 0x12, 0x34, 0x12, 0x78, 0x56, // warning masks with no count
         2, 4, 24, 11, 70, 0, 0x9c, 0xff,
     ];
-    let fixtures: [(u8, u16, MspMessage, &[u8]); 7] = [
-        (b'<', 84, MspMessage::OsdConfigRequest, &[]),
+    use uf_msp::commands::{MSP_OSD_CONFIG, MSP_SET_OSD_CONFIG};
+
+    assert_packets_roundtrip!(&[
+        (MspRequest::<MSP_OSD_CONFIG>, []),
         (
-            b'<',
-            85,
-            MspMessage::SetOsdConfig(MspSetOsdConfig::General(general)),
-            &request,
+            MspSetOsdConfig::General(general),
+            request,
         ),
         (
-            b'<',
-            85,
-            MspMessage::SetOsdConfig(MspSetOsdConfig::General(MspSetOsdGeneralConfig {
+            MspSetOsdConfig::General(MspSetOsdGeneralConfig {
                 enabled_warnings_low: Some(0x1234),
                 video_system: 3,
                 units: 1,
@@ -988,58 +866,34 @@ fn osd_config_requests_and_ack_match_betaflight_layouts() {
                 capacity_alarm: 0x1234,
                 altitude_alarm: 0x5678,
                 ..MspSetOsdGeneralConfig::default()
-            })),
-            &request[..12],
+            }),
+            request[..12],
         ),
         (
-            b'<',
-            85,
-            MspMessage::SetOsdConfig(MspSetOsdConfig::Timer {
+            MspSetOsdConfig::Timer {
                 index: 1,
                 value: 0x1234,
-            }),
-            &[0xfe, 1, 0x34, 0x12],
+            },
+            [0xfe, 1, 0x34, 0x12],
         ),
         (
-            b'<',
-            85,
-            MspMessage::SetOsdConfig(MspSetOsdConfig::Item {
+            MspSetOsdConfig::Item {
                 index: 5,
                 value: 0x4034,
                 screen: None,
-            }),
-            &[5, 0x34, 0x40],
+            },
+            [5, 0x34, 0x40],
         ),
         (
-            b'<',
-            85,
-            MspMessage::SetOsdConfig(MspSetOsdConfig::Item {
+            MspSetOsdConfig::Item {
                 index: 5,
                 value: 1,
                 screen: Some(0),
-            }),
-            &[5, 1, 0, 0],
+            },
+            [5, 1, 0, 0],
         ),
-        (b'>', 85, MspMessage::SetOsdConfigResponse, &[]),
-    ];
-    for version in VERSIONS {
-        for (direction, command, message, payload) in &fixtures {
-            let bytes = wire(version, *direction, *command, payload);
-            let expected = MspPacket {
-                version,
-                flags: if version == MspVersion::V1 { 0 } else { 0xa5 },
-                message: message.clone(),
-            };
-            let mut parser = MspParser::<64>::new();
-            let mut input = bytes.as_slice();
-            let mut decoded = decode_owned_frames(&mut parser, &mut input);
-            assert_eq!(decoded.next().as_ref(), Some(&Ok(expected.clone())));
-            assert_eq!(decoded.next(), None);
-            let mut encoded = [0; 64];
-            assert_eq!(expected.to_bytes(&mut encoded), Ok(bytes.len()));
-            assert_eq!(&encoded[..bytes.len()], bytes.as_slice());
-        }
-    }
+        (MspAck::<MSP_SET_OSD_CONFIG>, []),
+    ]);
 }
 
 #[test]
@@ -1121,8 +975,8 @@ fn osd_config_decodes_fragmented_jumbo_frames() {
                     osd_replies += 1;
                 } else {
                     assert_eq!(
-                        MspPacket::try_from(frame).unwrap().message,
-                        MspMessage::AttitudeRequest
+                        MspRequest::<MSP_ATTITUDE>::decode_frame(frame),
+                        Some(Ok(MspRequest::<MSP_ATTITUDE>))
                     );
                     telemetry_requests += 1;
                 }
@@ -1165,9 +1019,6 @@ fn osd_config_rejects_truncated_and_unrepresentable_settings() {
         let bytes = wire(MspVersion::V1, direction, command_id, &[]);
         let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
         assert_eq!(MspOsdConfig::try_from(frame), Err(expected));
-        if direction == b'!' {
-            assert_eq!(MspPacket::try_from(frame), Err(expected));
-        }
     }
 
     let mut response = [0; 14];
@@ -1212,22 +1063,8 @@ fn osd_config_rejects_truncated_and_unrepresentable_settings() {
 }
 
 #[test]
-fn owned_packet_stack_footprint() {
-    // Guard the stack footprint of the compact owned packet types.
-    assert!(
-        core::mem::size_of::<MspMessage>() <= 64,
-        "MspMessage grew too large for embedded stacks: {} bytes",
-        core::mem::size_of::<MspMessage>()
-    );
-    assert!(
-        core::mem::size_of::<MspPacket>() <= 64,
-        "MspPacket grew too large for embedded stacks: {} bytes",
-        core::mem::size_of::<MspPacket>()
-    );
-}
-
-#[test]
 fn archetype_packets_roundtrip_across_all_versions_and_directions() {
+    use uf_msp::commands::{MSP_ACC_CALIBRATION, MSP_API_VERSION, MSP_EEPROM_WRITE, MSP_FC_VARIANT, MSP_FC_VERSION, MSP_NAME, MSP_RC, MSP_SET_NAME, MSP_SET_RAW_RC};
     use uf_msp::MspApiVersion;
     use uf_msp::MspFcVariant;
     use uf_msp::MspFcVersion;
@@ -1238,42 +1075,42 @@ fn archetype_packets_roundtrip_across_all_versions_and_directions() {
     use uf_msp::MspSetName;
     use uf_msp::MspSetRawRc;
 
-    let cases: &[(MspMessage, Vec<u8>)] = &[
+    assert_packets_roundtrip!(&[
         // 1. Out Fixed & Optional Trailing Telemetry
-        (MspMessage::ApiVersionRequest, vec![]),
+        (MspRequest::<MSP_API_VERSION>, []),
         (
-            MspMessage::ApiVersion(MspApiVersion {
+            MspApiVersion {
                 protocol_version: 0,
                 api_version_major: 1,
                 api_version_minor: 49,
-            }),
-            vec![0, 1, 49],
+            },
+            [0, 1, 49],
         ),
-        (MspMessage::FcVariantRequest, vec![]),
+        (MspRequest::<MSP_FC_VARIANT>, []),
         (
-            MspMessage::FcVariant(MspFcVariant {
+            MspFcVariant {
                 identifier: *b"BTFL",
-            }),
+            },
             b"BTFL".to_vec(),
         ),
-        (MspMessage::FcVersionRequest, vec![]),
+        (MspRequest::<MSP_FC_VERSION>, []),
         (
-            MspMessage::FcVersion(MspFcVersion {
+            MspFcVersion {
                 major: 4,
                 minor: 6,
                 patch: 0,
-            }),
-            vec![4, 6, 0],
+            },
+            [4, 6, 0],
         ),
         // 2. Out Variable-Length Array & String
-        (MspMessage::NameRequest, vec![]),
+        (MspRequest::<MSP_NAME>, []),
         (
-            MspMessage::Name(MspName::new("uflight").unwrap()),
+            MspName::new("uflight").unwrap(),
             b"uflight".to_vec(),
         ),
-        (MspMessage::RcRequest, vec![]),
+        (MspRequest::<MSP_RC>, []),
         (
-            MspMessage::Rc(MspRc::new(&[1500, 1500, 1000, 1500]).unwrap()),
+            MspRc::new(&[1500, 1500, 1000, 1500]).unwrap(),
             [1500_u16, 1500, 1000, 1500]
                 .into_iter()
                 .flat_map(u16::to_le_bytes)
@@ -1281,48 +1118,46 @@ fn archetype_packets_roundtrip_across_all_versions_and_directions() {
         ),
         // 3. In Setter & Action Trigger (`<` Request with payload/empty, `>` empty ACK)
         (
-            MspMessage::SetName(MspSetName::new("race-quad").unwrap()),
+            MspSetName::new("race-quad").unwrap(),
             b"race-quad".to_vec(),
         ),
-        (MspMessage::SetNameResponse, vec![]),
+        (MspAck::<MSP_SET_NAME>, []),
         (
-            MspMessage::SetRawRc(MspSetRawRc::new(&[1000, 1200, 1400, 1600, 1800, 2000]).unwrap()),
+            MspSetRawRc::new(&[1000, 1200, 1400, 1600, 1800, 2000]).unwrap(),
             [1000_u16, 1200, 1400, 1600, 1800, 2000]
                 .into_iter()
                 .flat_map(u16::to_le_bytes)
                 .collect(),
         ),
-        (MspMessage::SetRawRcResponse, vec![]),
-        (MspMessage::AccCalibrationRequest, vec![]),
-        (MspMessage::AccCalibrationResponse, vec![]),
-        (MspMessage::EepromWriteRequest, vec![]),
-        (MspMessage::EepromWriteResponse, vec![]),
+        (MspAck::<MSP_SET_RAW_RC>, []),
+        (MspRequest::<MSP_ACC_CALIBRATION>, []),
+        (MspAck::<MSP_ACC_CALIBRATION>, []),
+        (MspRequest::<MSP_EEPROM_WRITE>, []),
+        (MspAck::<MSP_EEPROM_WRITE>, []),
         // 4. Parameterized Request -> Typed Response (`MSP_REBOOT`)
         (
-            MspMessage::RebootRequest(MspRebootRequest { mode: None }),
-            vec![],
+            MspRebootRequest { mode: None },
+            [],
         ),
         (
-            MspMessage::RebootRequest(MspRebootRequest { mode: Some(2) }),
-            vec![2],
+            MspRebootRequest { mode: Some(2) },
+            [2],
         ),
         (
-            MspMessage::Reboot(MspRebootResponse {
+            MspRebootResponse {
                 mode: 0,
                 msc_ready: None,
-            }),
-            vec![0],
+            },
+            [0],
         ),
         (
-            MspMessage::Reboot(MspRebootResponse {
+            MspRebootResponse {
                 mode: 2,
                 msc_ready: Some(true),
-            }),
-            vec![2, 1],
+            },
+            [2, 1],
         ),
-    ];
-
-    assert_packets_roundtrip(cases);
+    ]);
 }
 
 #[test]
@@ -1331,21 +1166,21 @@ fn passthrough_handshake_and_payload_lengths() {
     use uf_msp::MspSetPassthroughResponse;
     use uf_msp::commands::MSP_SET_PASSTHROUGH;
 
-    assert_packets_roundtrip(&[
+    assert_packets_roundtrip!(&[
         (
-            MspMessage::SetPassthroughRequest(MspSetPassthroughRequest::EscFourWay),
-            vec![],
+            MspSetPassthroughRequest::EscFourWay,
+            [],
         ),
         (
-            MspMessage::SetPassthroughRequest(MspSetPassthroughRequest::Mode {
+            MspSetPassthroughRequest::Mode {
                 mode: 0xff,
                 argument: 0,
-            }),
-            vec![0xff, 0],
+            },
+            [0xff, 0],
         ),
         (
-            MspMessage::SetPassthroughResponse(MspSetPassthroughResponse { value: 4 }),
-            vec![4],
+            MspSetPassthroughResponse { value: 4 },
+            [4],
         ),
     ]);
 
@@ -1394,6 +1229,7 @@ fn passthrough_handshake_and_payload_lengths() {
 
 #[test]
 fn status_packets_roundtrip_across_all_versions_and_directions() {
+    use uf_msp::commands::{MSP_STATUS};
     use uf_msp::MspStatus;
     use uf_msp::MspStatusExtended;
     use uf_msp::MspStatusTail;
@@ -1451,21 +1287,21 @@ fn status_packets_roundtrip_across_all_versions_and_directions() {
         extended: Some(extended),
     };
 
-    assert_packets_roundtrip(&[
-        (MspMessage::StatusRequest, vec![]),
+    assert_packets_roundtrip!(&[
+        (MspRequest::<MSP_STATUS>, []),
         (
-            MspMessage::Status(status_legacy),
-            vec![125, 0, 0, 0, 0x27, 0, 3, 0, 0, 0, 1],
+            status_legacy,
+            [125, 0, 0, 0, 0x27, 0, 3, 0, 0, 0, 1],
         ),
         (
-            MspMessage::Status(status_bf45),
-            vec![
+            status_bf45,
+            [
                 125, 0, 0, 0, 0x27, 0, 3, 0, 0, 0, 0, 30, 0, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0xfb, 0xff,
             ],
         ),
         (
-            MspMessage::Status(status_ext),
-            vec![
+            status_ext,
+            [
                 125, 0, 2, 0, 0x2f, 0, 0x78, 0x56, 0x34, 0x12, 0, 42, 0, 0, 0, 2, 0xaa, 0xbb, 28,
                 4, 0, 0x10, 0, 1, 55, 0, 4, 3, 1,
             ],
@@ -1475,6 +1311,7 @@ fn status_packets_roundtrip_across_all_versions_and_directions() {
 
 #[test]
 fn vtx_packets_roundtrip_and_preserve_layouts() {
+    use uf_msp::commands::{MSP_SET_VTX_CONFIG, MSP_VTX_CONFIG};
     use uf_msp::MspSetVtxConfig;
     use uf_msp::MspSetVtxPower;
     use uf_msp::MspVtxConfig;
@@ -1484,7 +1321,7 @@ fn vtx_packets_roundtrip_and_preserve_layouts() {
         let payload = settings.get(..size).unwrap();
         let request = MspSetVtxConfig::try_from(payload).unwrap();
         assert_eq!(request.frequency_or_channel, 32);
-        assert_packets_roundtrip(&[(MspMessage::SetVtxConfig(request), payload.to_vec())]);
+        assert_packet_roundtrip(&VERSIONS, &request, payload);
     }
     for size in [0, 1, 3, 6, 8, 9, 10, 12, 13, 14] {
         assert!(matches!(
@@ -1530,15 +1367,15 @@ fn vtx_packets_roundtrip_and_preserve_layouts() {
     assert!(legacy.device_ready);
     assert_eq!(legacy.extension, None);
     assert_eq!(extended.extension.unwrap().table.channels, 8);
-    assert_packets_roundtrip(&[
-        (MspMessage::VtxConfigRequest, vec![]),
-        (MspMessage::SetVtxConfigResponse, vec![]),
+    assert_packets_roundtrip!(&[
+        (MspRequest::<MSP_VTX_CONFIG>, []),
+        (MspAck::<MSP_SET_VTX_CONFIG>, []),
         (
-            MspMessage::VtxConfig(legacy),
+            legacy,
             response.get(..9).unwrap().to_vec(),
         ),
         (
-            MspMessage::VtxConfig(extended),
+            extended,
             response.get(..15).unwrap().to_vec(),
         ),
     ]);
@@ -1551,23 +1388,23 @@ fn backpack_packets_roundtrip_as_mspv2_requests() {
     use uf_msp::MspBackpackSetPtr;
     use uf_msp::MspBackpackSetRecordingState;
 
-    assert_packets_roundtrip_on_versions(
+    assert_packets_roundtrip!(
         &[MspVersion::V2, MspVersion::V2OverV1],
         &[
             (
-                MspMessage::BackpackSetHeadTracking(MspBackpackSetHeadTracking { enabled: true }),
-                vec![1],
+                MspBackpackSetHeadTracking { enabled: true },
+                [1],
             ),
             (
-                MspMessage::BackpackSetRecordingState(MspBackpackSetRecordingState {
+                MspBackpackSetRecordingState {
                     recording: true,
                     delay_seconds: 300,
-                }),
-                vec![1, 44, 1],
+                },
+                [1, 44, 1],
             ),
             (
-                MspMessage::BackpackSetPtr(MspBackpackSetPtr::new(&[172, 0xffff, 1811]).unwrap()),
-                vec![172, 0, 255, 255, 19, 7],
+                MspBackpackSetPtr::new(&[172, 0xffff, 1811]).unwrap(),
+                [172, 0, 255, 255, 19, 7],
             ),
         ],
     );
@@ -1621,50 +1458,46 @@ fn mspv2_sensor_packets_roundtrip_and_check_payload_lengths() {
         minute: 37,
         second: 59,
     };
-    let cases = [
-        (
-            MspMessage::SensorRangefinder(MspSensorRangefinder {
-                quality: 0,
-                distance_mm: -1,
-            }),
-            vec![0, 0xff, 0xff, 0xff, 0xff],
-        ),
-        (
-            MspMessage::SensorOpticalFlow(MspSensorOpticalFlow {
-                quality: 255,
-                motion_x: -256,
-                motion_y: 0x1234_5678,
-            }),
-            vec![0xff, 0, 0xff, 0xff, 0xff, 0x78, 0x56, 0x34, 0x12],
-        ),
-        (
-            MspMessage::SensorGps(gps),
-            vec![
-                2, 0xff, 0xff, 0x67, 0x45, 0x23, 0x01, 3, 12, 2, 1, 4, 3, 6, 5, 155, 0, 0x9c, 0xff,
-                0xff, 0xff, 0x44, 0x33, 0x22, 0x11, 0, 0xff, 0xff, 0xff, 0xe8, 3, 0, 0, 0x0c, 0xfe,
-                0xff, 0xff, 250, 0, 0, 0, 0x28, 0x23, 0xff, 0xff, 0xea, 7, 12, 4, 18, 37, 59,
-            ],
-        ),
-    ];
-    assert_packets_roundtrip_on_versions(&[MspVersion::V2, MspVersion::V2OverV1], &cases);
-
-    for (message, payload) in &cases {
-        let command_id = message.command_id();
-        let required = payload.len();
-        let (_, short) = payload.split_last().unwrap();
-        let frame = wire(MspVersion::V2, b'<', command_id, short);
+    fn check_sensor_packet<P: MspPayload + PartialEq + core::fmt::Debug>(
+        payload: &P,
+        bytes: &[u8],
+    ) {
+        assert_packet_roundtrip(&[MspVersion::V2, MspVersion::V2OverV1], payload, bytes);
+        let (_, short) = bytes.split_last().unwrap();
+        let frame = wire(MspVersion::V2, b'<', P::COMMAND_ID, short);
         assert_eq!(
-            MspPacket::from_frame_bytes(&frame),
-            Err(MspDecodeError::PayloadTooShort {
-                command_id,
-                required,
+            P::decode_frame(MspFrame::try_from(frame.as_slice()).unwrap()),
+            Some(Err(MspDecodeError::PayloadTooShort {
+                command_id: P::COMMAND_ID,
+                required: bytes.len(),
                 actual: short.len(),
-            }
-            .into())
+            }))
         );
     }
 
-    let mut payload = cases.last().unwrap().1.clone();
+    let gps_payload = [
+                2, 0xff, 0xff, 0x67, 0x45, 0x23, 0x01, 3, 12, 2, 1, 4, 3, 6, 5, 155, 0, 0x9c, 0xff,
+                0xff, 0xff, 0x44, 0x33, 0x22, 0x11, 0, 0xff, 0xff, 0xff, 0xe8, 3, 0, 0, 0x0c, 0xfe,
+                0xff, 0xff, 250, 0, 0, 0, 0x28, 0x23, 0xff, 0xff, 0xea, 7, 12, 4, 18, 37, 59,
+            ];
+    check_sensor_packet(
+        &MspSensorRangefinder {
+                quality: 0,
+                distance_mm: -1,
+            },
+        &[0, 0xff, 0xff, 0xff, 0xff],
+    );
+    check_sensor_packet(
+        &MspSensorOpticalFlow {
+                quality: 255,
+                motion_x: -256,
+                motion_y: 0x1234_5678,
+            },
+        &[0xff, 0, 0xff, 0xff, 0xff, 0x78, 0x56, 0x34, 0x12],
+    );
+    check_sensor_packet(&gps, &gps_payload);
+
+    let mut payload = gps_payload.to_vec();
     payload.push(0xee);
     let mut bytes = wire(MspVersion::V2, b'>', 0x1f03, &payload);
     bytes.extend(wire(MspVersion::V2, b'<', 0x1f03, &payload));
@@ -1738,32 +1571,32 @@ fn ardupilot_and_inav_osd_telemetry_layouts_roundtrip() {
     let analog_bytes = vec![168, 0xf4, 1, 0x84, 3, 0x9c, 0xff];
     let mut ardu_analog_bytes = analog_bytes.clone();
     ardu_analog_bytes.extend([0x90, 6]);
-    assert_packets_roundtrip_on_versions(
+    assert_packets_roundtrip!(
         &[MspVersion::V1, MspVersion::V2],
         &[
-            (MspMessage::Status(status), status_bytes),
-            (MspMessage::Status(ardu_status), ardu_status_bytes),
-            (MspMessage::RawGps(gps), gps_bytes),
-            (MspMessage::RawGps(inav_gps), inav_gps_bytes),
+            (status, status_bytes),
+            (ardu_status, ardu_status_bytes),
+            (gps, gps_bytes),
+            (inav_gps, inav_gps_bytes),
             (
-                MspMessage::Attitude(MspAttitude {
+                MspAttitude {
                     roll_decidegrees: -120,
                     pitch_decidegrees: 45,
                     yaw_degrees: 270,
-                }),
-                vec![0x88, 0xff, 45, 0, 14, 1],
+                },
+                [0x88, 0xff, 45, 0, 14, 1],
             ),
             (
-                MspMessage::Altitude(MspAltitude {
+                MspAltitude {
                     altitude_cm: -125,
                     vario_cm_s: -30,
-                }),
-                vec![0x83, 0xff, 0xff, 0xff, 0xe2, 0xff],
+                },
+                [0x83, 0xff, 0xff, 0xff, 0xe2, 0xff],
             ),
-            (MspMessage::Analog(analog), analog_bytes),
-            (MspMessage::Analog(ardu_analog), ardu_analog_bytes),
+            (analog, analog_bytes),
+            (ardu_analog, ardu_analog_bytes),
             (
-                MspMessage::BatteryState(MspBatteryState {
+                MspBatteryState {
                     cell_count: 4,
                     capacity_mah: 1500,
                     voltage_decivolts: 168,
@@ -1771,8 +1604,8 @@ fn ardupilot_and_inav_osd_telemetry_layouts_roundtrip() {
                     current_centiamps: -100,
                     state: 2,
                     voltage_centivolts: Some(1680),
-                }),
-                vec![4, 0xdc, 5, 168, 0xf4, 1, 0x9c, 0xff, 2, 0x90, 6],
+                },
+                [4, 0xdc, 5, 168, 0xf4, 1, 0x9c, 0xff, 2, 0x90, 6],
             ),
         ],
     );
@@ -1857,61 +1690,62 @@ fn osd_telemetry_firmware_layouts_decode_with_explicit_selection() {
 
 #[test]
 fn displayport_operations_and_canvas_negotiation_roundtrip() {
+    use uf_msp::commands::{MSP_OSD_CANVAS, MSP_SET_OSD_CANVAS};
     use uf_msp::MspDisplayPort;
     use uf_msp::MspDisplayPortWriteString;
     use uf_msp::MspOsdCanvas;
     use uf_msp::MspSetOsdCanvas;
 
-    assert_packets_roundtrip(&[
-        (MspMessage::DisplayPort(MspDisplayPort::Heartbeat), vec![0]),
-        (MspMessage::DisplayPort(MspDisplayPort::Release), vec![1]),
+    assert_packets_roundtrip!(&[
+        (MspDisplayPort::Heartbeat, [0]),
+        (MspDisplayPort::Release, [1]),
         (
-            MspMessage::DisplayPort(MspDisplayPort::ClearScreen),
-            vec![2],
+            MspDisplayPort::ClearScreen,
+            [2],
         ),
         (
-            MspMessage::DisplayPort(MspDisplayPort::WriteString(
+            MspDisplayPort::WriteString(
                 MspDisplayPortWriteString::new(2, 9, 0x43, &[b'A', 0xf8]).unwrap(),
-            )),
-            vec![3, 2, 9, 0x43, b'A', 0xf8],
+            ),
+            [3, 2, 9, 0x43, b'A', 0xf8],
         ),
         (
-            MspMessage::DisplayPort(MspDisplayPort::WriteString(
+            MspDisplayPort::WriteString(
                 MspDisplayPortWriteString::new(2, 9, 0x43, &[b'A', 0xf8, 0]).unwrap(),
-            )),
-            vec![3, 2, 9, 0x43, b'A', 0xf8, 0],
+            ),
+            [3, 2, 9, 0x43, b'A', 0xf8, 0],
         ),
-        (MspMessage::DisplayPort(MspDisplayPort::DrawScreen), vec![4]),
+        (MspDisplayPort::DrawScreen, [4]),
         (
-            MspMessage::DisplayPort(MspDisplayPort::SetOptions {
+            MspDisplayPort::SetOptions {
                 font: 0,
                 resolution: 3,
-            }),
-            vec![5, 0, 3],
+            },
+            [5, 0, 3],
         ),
         (
-            MspMessage::DisplayPort(MspDisplayPort::SystemElement {
+            MspDisplayPort::SystemElement {
                 row: 4,
                 column: 9,
                 element: 2,
-            }),
-            vec![6, 4, 9, 2],
+            },
+            [6, 4, 9, 2],
         ),
         (
-            MspMessage::SetOsdCanvas(MspSetOsdCanvas {
+            MspSetOsdCanvas {
                 columns: 50,
                 rows: 18,
-            }),
-            vec![50, 18],
+            },
+            [50, 18],
         ),
-        (MspMessage::SetOsdCanvasResponse, vec![]),
-        (MspMessage::OsdCanvasRequest, vec![]),
+        (MspAck::<MSP_SET_OSD_CANVAS>, []),
+        (MspRequest::<MSP_OSD_CANVAS>, []),
         (
-            MspMessage::OsdCanvas(MspOsdCanvas {
+            MspOsdCanvas {
                 columns: 50,
                 rows: 18,
-            }),
-            vec![50, 18],
+            },
+            [50, 18],
         ),
     ]);
 }
@@ -1979,13 +1813,6 @@ fn displayport_detects_invalid_payloads_and_filters_directions() {
     }
 
     let mut bytes = wire(MspVersion::V1, b'<', MSP_DISPLAYPORT, &[2]);
-    assert_eq!(
-        MspPacket::from_frame_bytes(&bytes),
-        Err(MspDecodeError::UnsupportedCommand {
-            command_id: MSP_DISPLAYPORT
-        }
-        .into())
-    );
     bytes.extend(wire(MspVersion::V1, b'>', MSP_DISPLAYPORT, &[4]));
     assert_eq!(
         MspParser::<64>::new()
@@ -2030,46 +1857,47 @@ fn displayport_borrows_wide_glyph_writes_from_the_parser() {
     ));
 }
 
-fn assert_packets_roundtrip(cases: &[(MspMessage, Vec<u8>)]) {
-    assert_packets_roundtrip_on_versions(&VERSIONS, cases);
+fn frame_flags(version: MspVersion) -> u8 {
+    if version == MspVersion::V1 { 0 } else { 0xa5 }
 }
 
-fn assert_packets_roundtrip_on_versions(versions: &[MspVersion], cases: &[(MspMessage, Vec<u8>)]) {
+fn check_frame_roundtrip<P>(version: MspVersion, payload: &P, expected_payload: &[u8]) -> Vec<u8>
+where
+    P: MspPayload + PartialEq + core::fmt::Debug,
+{
+    let expected_wire = wire(version, match P::DIRECTION {
+        MspDirection::Request => b'<',
+        MspDirection::Response => b'>',
+        MspDirection::Error => b'!',
+    }, P::COMMAND_ID, expected_payload);
+    let flags = frame_flags(version);
+    let mut buf = vec![0; expected_wire.len()];
+    assert_eq!(
+        write_packet_to_buffer(&mut buf, version, P::DIRECTION, flags, payload),
+        Ok(expected_wire.len())
+    );
+    assert_eq!(buf, expected_wire);
+    let frame = MspFrame::try_from(buf.as_slice()).unwrap();
+    assert_eq!(frame.version(), version);
+    assert_eq!(frame.flags(), flags);
+    assert_eq!(&P::decode_frame(frame).unwrap().unwrap(), payload);
+    expected_wire
+}
+
+fn assert_packet_roundtrip<P>(versions: &[MspVersion], payload: &P, expected_payload: &[u8])
+where
+    P: MspPayload + PartialEq + core::fmt::Debug,
+{
     for &version in versions {
-        for (message, expected_payload) in cases {
-            let dir_byte = match message.direction() {
-                MspDirection::Request => b'<',
-                MspDirection::Response => b'>',
-                MspDirection::Error => b'!',
-            };
-            let expected_wire = wire(version, dir_byte, message.command_id(), expected_payload);
-            let packet = MspPacket {
-                version,
-                flags: if version == MspVersion::V1 { 0 } else { 0xa5 },
-                message: message.clone(),
-            };
-
-            let mut buf = vec![0u8; expected_wire.len()];
-            assert_eq!(packet.to_bytes(&mut buf), Ok(expected_wire.len()));
-            assert_eq!(buf, expected_wire);
-
-            let frame = MspFrame::try_from(buf.as_slice()).unwrap();
-            assert_eq!(MspPacket::try_from(frame).as_ref(), Ok(&packet));
-            assert_eq!(MspPacket::from_frame_bytes(&buf).as_ref(), Ok(&packet));
-            assert_eq!(MspPacket::try_from(buf.as_slice()).as_ref(), Ok(&packet));
-
-            // Also verify streaming parser across chunk splits
-            for split in [0, 1, expected_wire.len() / 2, expected_wire.len()] {
-                let mut parser = MspParser::<128>::new();
-                let mut decoded = Vec::new();
-                let (first, second) = expected_wire.split_at_checked(split).unwrap();
-                for chunk in [first, second] {
-                    let mut input = chunk;
-                    decoded
-                        .extend(decode_owned_frames(&mut parser, &mut input).map(Result::unwrap));
-                }
-                assert_eq!(decoded, core::slice::from_ref(&packet));
+        let bytes = check_frame_roundtrip(version, payload, expected_payload);
+        for split in [0, 1, bytes.len() / 2, bytes.len()] {
+            let mut parser = MspParser::<128>::new();
+            let (first, second) = bytes.split_at(split);
+            let mut decoded = Vec::new();
+            for mut chunk in [first, second] {
+                decoded.extend(parser.decode_matching::<P>(&mut chunk).map(Result::unwrap));
             }
+            assert_eq!(decoded, core::slice::from_ref(payload));
         }
     }
 }
@@ -2131,10 +1959,15 @@ fn error_accessors_predicates_and_unified_question_mark_ergonomics() {
 
     // End-to-end helper using uf_msp::Result and `?` across CapacityError,
     // MspEncodeError, MspFrameError, and MspDecodeError without manual mapping.
-    fn roundtrip_craft_name(raw_name: &str, buf: &mut [u8]) -> uf_msp::Result<MspPacket> {
+    fn decode_craft_name(bytes: &[u8]) -> uf_msp::Result<MspName> {
+        let frame = MspFrame::try_from(bytes)?;
+        Ok(MspName::try_from(frame.payload())?)
+    }
+
+    fn roundtrip_craft_name(raw_name: &str, buf: &mut [u8]) -> uf_msp::Result<MspName> {
         let payload = MspName::new(raw_name)?;
         let len = write_packet_to_buffer(buf, MspVersion::V2, MspDirection::Response, 0, &payload)?;
-        MspPacket::from_frame_bytes(&buf[..len])
+        decode_craft_name(buf.get(..len).unwrap())
     }
 
     let unsupported = MspDecodeError::UnsupportedCommand { command_id: 42 };
@@ -2181,8 +2014,8 @@ fn error_accessors_predicates_and_unified_question_mark_ergonomics() {
     let mut buf = [0u8; 32];
     let packet = roundtrip_craft_name("uflight", &mut buf).unwrap();
     assert_eq!(
-        packet.message,
-        MspMessage::Name(MspName::new("uflight").unwrap())
+        packet,
+        MspName::new("uflight").unwrap()
     );
 
     assert_eq!(
@@ -2200,13 +2033,13 @@ fn error_accessors_predicates_and_unified_question_mark_ergonomics() {
     );
 
     assert_eq!(
-        MspPacket::try_from(b"$Y".as_slice()),
+        decode_craft_name(b"$Y"),
         Err(MspError::Frame(MspFrameError::InvalidPreamble))
     );
 
     let bad_utf8_frame = wire(MspVersion::V2, b'>', MSP_NAME, &[0xff, 0xfe]);
     assert_eq!(
-        MspPacket::try_from(bad_utf8_frame.as_slice()),
+        decode_craft_name(&bad_utf8_frame),
         Err(MspError::Decode(MspDecodeError::InvalidUtf8 {
             command_id: MSP_NAME,
         }))
@@ -2323,6 +2156,7 @@ fn frame_encoding_validates_v1_commands_and_payload_limits() {
 
 #[test]
 fn gps_and_power_packets_roundtrip_with_legacy_and_extended_payloads() {
+    use uf_msp::commands::{MSP_ANALOG, MSP_BATTERY_STATE, MSP_COMP_GPS, MSP_RAW_GPS};
     use uf_msp::MspAnalog;
     use uf_msp::MspBatteryState;
     use uf_msp::MspCompGps;
@@ -2364,23 +2198,23 @@ fn gps_and_power_packets_roundtrip_with_legacy_and_extended_payloads() {
         state: 2,
         voltage_centivolts: None,
     };
-    assert_packets_roundtrip_on_versions(
+    assert_packets_roundtrip!(
         &VERSIONS,
         &[
-            (MspMessage::RawGpsRequest, vec![]),
-            (MspMessage::RawGps(legacy_gps), legacy_gps_bytes.to_vec()),
+            (MspRequest::<MSP_RAW_GPS>, []),
+            (legacy_gps, legacy_gps_bytes),
             (
-                MspMessage::RawGps(MspRawGps {
+                MspRawGps {
                     dop: Some(MspRawGpsDop {
                         dop_centi: 291,
                         extended: None,
                     }),
                     ..legacy_gps
-                }),
+                },
                 gps_with_dop,
             ),
             (
-                MspMessage::RawGps(MspRawGps {
+                MspRawGps {
                     dop: Some(MspRawGpsDop {
                         dop_centi: 291,
                         extended: Some(MspRawGpsExtended {
@@ -2390,41 +2224,41 @@ fn gps_and_power_packets_roundtrip_with_legacy_and_extended_payloads() {
                         }),
                     }),
                     ..legacy_gps
-                }),
+                },
                 extended_gps,
             ),
-            (MspMessage::CompGpsRequest, vec![]),
+            (MspRequest::<MSP_COMP_GPS>, []),
             (
-                MspMessage::CompGps(MspCompGps {
+                MspCompGps {
                     distance_to_home_m: 321,
                     direction_to_home_degrees: -90,
                     update: 1,
-                }),
-                vec![0x41, 1, 0xa6, 0xff, 1],
+                },
+                [0x41, 1, 0xa6, 0xff, 1],
             ),
-            (MspMessage::AnalogRequest, vec![]),
+            (MspRequest::<MSP_ANALOG>, []),
             (
-                MspMessage::Analog(analog),
-                vec![168, 0x41, 1, 0xff, 3, 0xd4, 0xfe],
+                analog,
+                [168, 0x41, 1, 0xff, 3, 0xd4, 0xfe],
             ),
             (
-                MspMessage::Analog(MspAnalog {
+                MspAnalog {
                     voltage_centivolts: Some(1678),
                     ..analog
-                }),
-                vec![168, 0x41, 1, 0xff, 3, 0xd4, 0xfe, 0x8e, 6],
+                },
+                [168, 0x41, 1, 0xff, 3, 0xd4, 0xfe, 0x8e, 6],
             ),
-            (MspMessage::BatteryStateRequest, vec![]),
+            (MspRequest::<MSP_BATTERY_STATE>, []),
             (
-                MspMessage::BatteryState(battery),
-                vec![4, 0xdc, 5, 168, 0x41, 1, 0xd4, 0xfe, 2],
+                battery,
+                [4, 0xdc, 5, 168, 0x41, 1, 0xd4, 0xfe, 2],
             ),
             (
-                MspMessage::BatteryState(MspBatteryState {
+                MspBatteryState {
                     voltage_centivolts: Some(1678),
                     ..battery
-                }),
-                vec![4, 0xdc, 5, 168, 0x41, 1, 0xd4, 0xfe, 2, 0x8e, 6],
+                },
+                [4, 0xdc, 5, 168, 0x41, 1, 0xd4, 0xfe, 2, 0x8e, 6],
             ),
         ],
     );
@@ -2432,87 +2266,81 @@ fn gps_and_power_packets_roundtrip_with_legacy_and_extended_payloads() {
 
 #[test]
 fn gps_and_power_packets_reject_truncated_extensions() {
-    use uf_msp::commands::MSP_ANALOG;
-    use uf_msp::commands::MSP_BATTERY_STATE;
-    use uf_msp::commands::MSP_RAW_GPS;
+    use uf_msp::{MspAnalog, MspBatteryState, MspRawGps};
 
-    for (command_id, actual, required) in [
-        (MSP_RAW_GPS, 15, 16),
-        (MSP_RAW_GPS, 17, 18),
-        (MSP_RAW_GPS, 19, 20),
-        (MSP_RAW_GPS, 21, 22),
-        (MSP_RAW_GPS, 22, 23),
-        (MSP_ANALOG, 8, 9),
-        (MSP_BATTERY_STATE, 10, 11),
-    ] {
-        let frame = wire(MspVersion::V2, b'>', command_id, &[0; 23][..actual]);
+    fn check_truncated<P: MspPayload + PartialEq + core::fmt::Debug>(actual: usize, required: usize) {
+        let payload = [0; 23];
+        let bytes = wire(MspVersion::V2, b'>', P::COMMAND_ID, payload.get(..actual).unwrap());
+        let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
         assert_eq!(
-            MspPacket::from_frame_bytes(&frame),
-            Err(uf_msp::MspError::Decode(MspDecodeError::PayloadTooShort {
-                command_id,
+            P::decode_frame(frame),
+            Some(Err(MspDecodeError::PayloadTooShort {
+                command_id: P::COMMAND_ID,
                 required,
                 actual,
             }))
         );
     }
+
+    for (actual, required) in [(15, 16), (17, 18), (19, 20), (21, 22), (22, 23)] {
+        check_truncated::<MspRawGps>(actual, required);
+    }
+    check_truncated::<MspAnalog>(8, 9);
+    check_truncated::<MspBatteryState>(10, 11);
 }
 
 #[test]
 fn device_and_battery_profile_packets_roundtrip_on_supported_versions() {
+    use uf_msp::commands::{MSP_FEATURE_CONFIG, MSP_UID};
     use uf_msp::MspBatteryProfile;
     use uf_msp::MspBatteryProfileRequest;
     use uf_msp::MspFeatureConfig;
     use uf_msp::MspUid;
     use uf_msp::commands::MSP2_BATTERY_PROFILE;
 
-    assert_packets_roundtrip_on_versions(
+    assert_packets_roundtrip!(
         &VERSIONS,
         &[
-            (MspMessage::UidRequest, vec![]),
+            (MspRequest::<MSP_UID>, []),
             (
-                MspMessage::Uid(MspUid {
+                MspUid {
                     words: [0x1234_5678, 0x90ab_cdef, 0xfe01_0203],
-                }),
-                vec![
+                },
+                [
                     0x78, 0x56, 0x34, 0x12, 0xef, 0xcd, 0xab, 0x90, 3, 2, 1, 0xfe,
                 ],
             ),
-            (MspMessage::FeatureConfigRequest, vec![]),
+            (MspRequest::<MSP_FEATURE_CONFIG>, []),
             (
-                MspMessage::FeatureConfig(MspFeatureConfig {
+                MspFeatureConfig {
                     enabled_features: 0x8004_0002,
-                }),
-                vec![2, 0, 4, 0x80],
+                },
+                [2, 0, 4, 0x80],
             ),
         ],
     );
 
-    let active = MspMessage::BatteryProfileRequest(MspBatteryProfileRequest {
+    let active = MspBatteryProfileRequest {
         profile_index: None,
-    });
+    };
     assert_eq!(
-        MspPacket {
-            version: MspVersion::V1,
-            flags: 0,
-            message: active.clone(),
-        }
-        .to_bytes(&mut [0; 32]),
+        write_packet_to_buffer(&mut [0; 32], MspVersion::V1, MspDirection::Request, 0, &active),
         Err(MspEncodeError::InvalidV1Command {
             command_id: MSP2_BATTERY_PROFILE,
         })
     );
-    assert_packets_roundtrip_on_versions(
+    assert_packets_roundtrip!(
         &[MspVersion::V2, MspVersion::V2OverV1],
         &[
-            (active, vec![]),
+            (active, []),
             (
-                MspMessage::BatteryProfileRequest(MspBatteryProfileRequest {
+                MspBatteryProfileRequest {
                     profile_index: Some(0),
-                }),
-                vec![0],
+                },
+                [0],
             ),
             (
-                MspMessage::BatteryProfile(MspBatteryProfile {
+                MspBatteryProfile {
                     profile_index: 2,
                     min_cell_centivolts: 330,
                     max_cell_centivolts: 430,
@@ -2521,8 +2349,8 @@ fn device_and_battery_profile_packets_roundtrip_on_supported_versions() {
                     capacity_mah: 1500,
                     forced_cell_count: 4,
                     consumption_warning_percent: 20,
-                }),
-                vec![2, 0x4a, 1, 0xae, 1, 0x5e, 1, 0x9a, 1, 0xdc, 5, 4, 20],
+                },
+                [2, 0x4a, 1, 0xae, 1, 0x5e, 1, 0x9a, 1, 0xdc, 5, 4, 20],
             ),
         ],
     );
@@ -2537,10 +2365,8 @@ fn board_info_decodes_legacy_and_modern_prefixes() {
     for payload in [b"ABCD\x34\x12".as_slice(), modern.as_slice()] {
         for version in VERSIONS {
             let bytes = wire(version, b'>', MSP_BOARD_INFO, payload);
-            let packet = MspPacket::from_frame_bytes(&bytes).unwrap();
-            let MspMessage::BoardInfo(board) = &packet.message else {
-                panic!("expected a board info response");
-            };
+            let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+            let board = MspBoardInfo::decode_frame(frame).unwrap().unwrap();
             assert_eq!(board.identifier, *b"ABCD");
             assert_eq!(board.hardware_revision, 0x1234);
             let has_target = payload.len() > 6;
@@ -2548,7 +2374,9 @@ fn board_info_decodes_legacy_and_modern_prefixes() {
             assert_eq!(board.target_capabilities(), has_target.then_some(1));
             assert_eq!(board.target_name(), has_target.then_some("STM32F7X"));
             let mut encoded = [0; 64];
-            let len = packet.to_bytes(&mut encoded).unwrap();
+            let len = write_packet_to_buffer(
+                &mut encoded, version, frame.direction(), frame.flags(), &board,
+            ).unwrap();
             assert_eq!(
                 encoded.get(..len),
                 Some(
@@ -2576,23 +2404,10 @@ fn rx_map_decodes_and_encodes_betaflight_input_indexes() {
     use uf_msp::commands::MSP_RX_MAP;
 
     let input_indexes = [0, 1, 3, 2, 4, 5, 6, 7];
-    for version in VERSIONS {
-        let bytes = wire(version, b'>', MSP_RX_MAP, &input_indexes);
-        let packet = MspPacket::from_frame_bytes(&bytes).unwrap();
-        assert_eq!(
-            packet.message,
-            MspMessage::RxMap(MspRxMap { input_indexes })
-        );
-        let mut encoded = [0; 32];
-        let len = packet.to_bytes(&mut encoded).unwrap();
-        assert_eq!(encoded.get(..len), Some(bytes.as_slice()));
-        assert_eq!(
-            MspPacket::from_frame_bytes(&wire(version, b'<', MSP_RX_MAP, &[]))
-                .unwrap()
-                .message,
-            MspMessage::RxMapRequest,
-        );
-    }
+    assert_packets_roundtrip!(&[
+        (MspRxMap { input_indexes }, input_indexes),
+        (MspRequest::<MSP_RX_MAP>, []),
+    ]);
     assert!(matches!(
         MspRxMap::from_bytes(input_indexes.get(..7).unwrap()),
         Err(MspDecodeError::PayloadTooShort { .. })
