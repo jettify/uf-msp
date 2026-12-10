@@ -638,3 +638,90 @@ fn betaflight_status_ex_fills_missing_extended_fields() {
     assert!(debug.contains("pid_profile_count: 3"));
     assert!(debug.contains("current_control_rate_profile_index: 2"));
 }
+
+#[test]
+fn motor_config_wire_layouts() {
+    use uf_msp::MspMotorConfig;
+    use uf_msp::MspMotorConfigExtended;
+    use uf_msp::commands::MSP_MOTOR_CONFIG;
+
+    let wire = [0x1a, 0x04, 0xd0, 0x07, 0xe8, 0x03, 8, 14, 1, 0, 0x60, 0x09];
+    let mut config = MspMotorConfig {
+        min_throttle: 1050,
+        max_throttle: 2000,
+        min_command: 1000,
+        extended: None,
+    };
+    assert_packet_roundtrip(&VERSIONS, &MspRequest::<MSP_MOTOR_CONFIG>, &[]);
+    assert_packet_roundtrip(&VERSIONS, &config, &wire[..6]);
+
+    let mut extended = MspMotorConfigExtended {
+        motor_count: 8,
+        motor_pole_count: 14,
+        dshot_telemetry_enabled: true,
+        esc_sensor_enabled: false,
+        motor_kv: None,
+    };
+    config.extended = Some(extended);
+    assert_packet_roundtrip(&VERSIONS, &config, &wire[..10]);
+
+    extended.motor_kv = Some(2400);
+    config.extended = Some(extended);
+    assert_packet_roundtrip(&VERSIONS, &config, &wire);
+    for len in [5, 7, 8, 9, 11] {
+        assert!(matches!(
+            MspMotorConfig::try_from(&wire[..len]),
+            Err(MspDecodeError::PayloadTooShort { .. })
+        ));
+    }
+}
+
+#[test]
+fn motor_telemetry_owned_and_borrowed_wire_layouts() {
+    use uf_msp::MspMotorTelemetry;
+    use uf_msp::MspMotorTelemetryEntry;
+    use uf_msp::MspMotorTelemetryRef;
+    use uf_msp::commands::MSP_MOTOR_TELEMETRY;
+
+    let record = [0x20, 0xa1, 0x07, 0, 0xd2, 0x04, 42, 15, 0, 7, 0, 0x34, 0x12];
+    let entry = MspMotorTelemetryEntry {
+        rpm: 500_000,
+        invalid_packet_centipercent: 1234,
+        temperature_celsius: 42,
+        voltage_raw: 15,
+        current_raw: 7,
+        consumption_mah: 0x1234,
+    };
+    let mut payload = vec![8];
+    payload.extend(record.repeat(8));
+    let owned = MspMotorTelemetry::new(&[entry; 8]).unwrap();
+    assert_packet_roundtrip(&VERSIONS, &MspRequest::<MSP_MOTOR_TELEMETRY>, &[]);
+    assert_packet_roundtrip(&VERSIONS, &owned, &payload);
+    assert_packet_roundtrip(&VERSIONS, &MspMotorTelemetry::new(&[]).unwrap(), &[0]);
+
+    for version in VERSIONS {
+        let bytes = wire(version, b'>', MSP_MOTOR_TELEMETRY, &payload);
+        let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+        let view = MspMotorTelemetryRef::decode_frame(frame).unwrap().unwrap();
+        assert!(view.motors().eq(owned.motors().iter().copied()));
+    }
+
+    payload.push(0);
+    assert!(matches!(
+        MspMotorTelemetry::try_from(payload.as_slice()),
+        Err(MspDecodeError::InvalidPayload { .. })
+    ));
+    payload[0] = 9;
+    assert!(matches!(
+        MspMotorTelemetry::try_from(payload.as_slice()),
+        Err(MspDecodeError::PayloadTooShort { .. })
+    ));
+    payload.pop();
+    payload.extend(record);
+    let view = MspMotorTelemetryRef::try_from(payload.as_slice()).unwrap();
+    assert_eq!(view.motors().len(), 9);
+    assert!(matches!(
+        MspMotorTelemetry::try_from(payload.as_slice()),
+        Err(MspDecodeError::CapacityExceeded { requested: 9, .. })
+    ));
+}

@@ -2,6 +2,7 @@ mod backpack;
 mod displayport;
 mod empty;
 mod info;
+mod motor;
 mod osd;
 mod passthrough;
 mod power;
@@ -41,6 +42,12 @@ pub use info::MspStatusEx;
 pub use info::MspStatusExtended;
 pub use info::MspStatusTail;
 pub use info::MspUid;
+pub use motor::MAX_MOTOR_TELEMETRY_ENTRIES;
+pub use motor::MspMotorConfig;
+pub use motor::MspMotorConfigExtended;
+pub use motor::MspMotorTelemetry;
+pub use motor::MspMotorTelemetryEntry;
+pub use motor::MspMotorTelemetryRef;
 pub use osd::MAX_OSD_ITEMS;
 pub use osd::MAX_OSD_STATS;
 pub use osd::MAX_OSD_TIMERS;
@@ -119,6 +126,8 @@ impl_try_from_bytes!(
     MspFcVariant,
     MspFcVersion,
     MspFeatureConfig,
+    MspMotorConfig,
+    MspMotorTelemetry,
     MspName,
     MspOsdCanvas,
     MspOsdConfig,
