@@ -78,11 +78,6 @@ for result in parser.decode_matching::<FlightPacket>(&mut input) {
 For an OSD-only stream, use `decode_matching::<MspOsdConfig>()`. Adding
 `MspOsdConfig` to a custom enum increases the size of every value of that enum.
 
-### Decode an OSD settings reply
-
-Run `cargo run --example osd` to decode a sample `MSP_OSD_CONFIG` reply
-with `decode_matching::<MspOsdConfig>()` and print its item positions,
-statistics, and timers.
 
 ### Read and write raw frames
 
@@ -249,7 +244,7 @@ over MSP.
 | `MSP_VOLTAGE_METERS` | `0x80` | 🔴 | Voltage (per meter) |
 | `MSP_CURRENT_METERS` | `0x81` | 🔴 | Amperage (per meter) |
 | `MSP_BATTERY_STATE` | `0x82` | 🟢 | Polling request and Betaflight battery telemetry |
-| `MSP_MOTOR_CONFIG` | `0x83` | 🔴 | Motor configuration (min/max throttle, etc) |
+| `MSP_MOTOR_CONFIG` | `0x83` | 🟢 | Polling request and legacy or extended motor configuration reply |
 | `MSP_GPS_CONFIG` | `0x84` | 🔴 | GPS configuration |
 | `MSP_COMPASS_CONFIG` | `0x85` | 🔴 | Compass configuration |
 | `MSP_ESC_SENSOR_DATA` | `0x86` | 🔴 | Extra ESC data from 32-Bit ESCs (Temperature, RPM) |
@@ -257,7 +252,7 @@ over MSP.
 | `MSP_GPS_RESCUE_PIDS` | `0x88` | 🔴 | GPS Rescue throttleP and velocity PIDS + yaw P |
 | `MSP_VTXTABLE_BAND` | `0x89` | 🔴 | VTX table band/channel data |
 | `MSP_VTXTABLE_POWERLEVEL` | `0x8A` | 🔴 | VTX table powerLevel data |
-| `MSP_MOTOR_TELEMETRY` | `0x8B` | 🔴 | Per-motor telemetry data (RPM, packet stats, ESC temp, etc.) |
+| `MSP_MOTOR_TELEMETRY` | `0x8B` | 🟢 | Polling request and owned or borrowed per-motor telemetry reply |
 | `MSP_SIMPLIFIED_TUNING` | `0x8C` | 🔴 | Get simplified tuning values and enabled state |
 | `MSP_SET_SIMPLIFIED_TUNING` | `0x8D` | 🔴 | Set simplified tuning positions and apply calculated tuning |
 | `MSP_CALCULATE_SIMPLIFIED_PID` | `0x8E` | 🔴 | Calculate PID values based on sliders without saving |
