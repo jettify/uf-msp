@@ -84,6 +84,12 @@ pub const fn crc8_dvbs2_slice(initial: u8, mut data: &[u8]) -> u8 {
     crc
 }
 
+/// Computes the MSP v1 XOR checksum over the supplied bytes.
+#[inline]
+pub(crate) fn xor_checksum(data: &[u8]) -> u8 {
+    data.iter().fold(0, |checksum, &byte| checksum ^ byte)
+}
+
 /// A complete MSP frame with a valid header and checksum(s).
 ///
 /// The borrowed bytes include the header, payload, and checksum. Construction is
@@ -370,7 +376,7 @@ fn inspect_v1_frame(bytes: &[u8]) -> FrameInspection {
     else {
         return FrameInspection::Incomplete(frame_len);
     };
-    let calculated_xor = xor_body.iter().fold(0, |acc, &byte| acc ^ byte);
+    let calculated_xor = xor_checksum(xor_body);
     if calculated_xor != received_xor {
         return FrameInspection::Invalid(MspFrameError::ChecksumMismatch {
             expected: calculated_xor,

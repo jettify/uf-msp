@@ -58,9 +58,7 @@ impl MspPayload for MspMotorConfig {
                 motor_pole_count: reader.read_u8()?,
                 dshot_telemetry_enabled: reader.read_bool()?,
                 esc_sensor_enabled: reader.read_bool()?,
-                motor_kv: (reader.remaining_len() > 0)
-                    .then(|| reader.read_u16())
-                    .transpose()?,
+                motor_kv: reader.read_if_remaining(1, PayloadReader::read_u16)?,
             })
         };
 
@@ -226,13 +224,7 @@ impl MspPayload for MspMotorTelemetry {
 
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
         let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
-        let count = self.motors.len();
-        writer.write_u8(u8::try_from(count).map_err(|_length_conversion_error| {
-            MspEncodeError::PayloadTooLarge {
-                max: usize::from(u8::MAX),
-                actual: count,
-            }
-        })?)?;
+        writer.write_u8_len(self.motors.len())?;
         for motor in &self.motors {
             writer.write_u32(motor.rpm)?;
             writer.write_u16(motor.invalid_packet_centipercent)?;

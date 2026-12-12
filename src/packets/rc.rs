@@ -30,27 +30,7 @@ pub(super) fn decode_channels<const N: usize>(
     if !data.len().is_multiple_of(2) {
         return Err(MspDecodeError::InvalidPayload { command_id });
     }
-    let count = data.len() / 2;
-    if count > N {
-        return Err(MspDecodeError::CapacityExceeded {
-            command_id,
-            capacity: N,
-            requested: count,
-        });
-    }
-    let mut reader = PayloadReader::with_min_size(command_id, data, data.len())?;
-    let mut channels = heapless::Vec::new();
-    for _ in 0..count {
-        let ch = reader.read_u16()?;
-        channels
-            .push(ch)
-            .map_err(|_rejected_channel| MspDecodeError::CapacityExceeded {
-                command_id,
-                capacity: N,
-                requested: count,
-            })?;
-    }
-    Ok(channels)
+    PayloadReader::new(command_id, data).read_u16_vec(data.len() / 2)
 }
 
 pub(super) fn encode_channels(

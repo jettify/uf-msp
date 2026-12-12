@@ -68,6 +68,16 @@ fn osd_config_replies_match_betaflight_layouts() {
     config.extended.as_mut().unwrap().rssi_dbm_alarm = None;
     let legacy = config;
 
+    let (_, partial_alarm) = response.split_last().unwrap();
+    assert_eq!(
+        MspOsdConfig::try_from(partial_alarm),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_OSD_CONFIG,
+            required: response.len(),
+            actual: partial_alarm.len(),
+        })
+    );
+
     for version in VERSIONS {
         for (config, payload) in [
             (&current, &response[..]),
@@ -113,6 +123,15 @@ fn osd_config_requests_and_ack_match_betaflight_layouts() {
         0x34, 0x12, 0x34, 0x12, 0x78, 0x56, // warning masks with no count
         2, 4, 24, 11, 70, 0, 0x9c, 0xff,
     ];
+
+    let (_, partial_alarm) = request.split_last().unwrap();
+    assert_eq!(
+        MspSetOsdConfig::try_from(partial_alarm),
+        Ok(MspSetOsdConfig::General(MspSetOsdGeneralConfig {
+            rssi_dbm_alarm: None,
+            ..general
+        }))
+    );
 
     assert_packets_roundtrip!(&[
         (MspRequest::<MSP_OSD_CONFIG>, []),

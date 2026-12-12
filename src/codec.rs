@@ -15,6 +15,7 @@ use crate::constants::V2_HEADER_LEN;
 use crate::constants::V2_INNER_OVERHEAD;
 use crate::constants::V2_OVER_V1_HEADER_LEN;
 use crate::crc8_dvbs2_slice;
+use crate::parser::xor_checksum;
 
 /// A typed MSP command payload that can be decoded from and encoded into byte slices.
 pub trait MspPayload: Sized {
@@ -137,6 +138,21 @@ impl<'a> PayloadReader<'a> {
         self.data.len().saturating_sub(self.pos)
     }
 
+    /// Attempts a trailing field once at least `min_bytes` remain.
+    /// A read can still fail if the field needs more bytes than this threshold.
+    #[inline]
+    pub(crate) fn read_if_remaining<T>(
+        &mut self,
+        min_bytes: usize,
+        read: impl FnOnce(&mut Self) -> Result<T, MspDecodeError>,
+    ) -> Result<Option<T>, MspDecodeError> {
+        if self.remaining_len() >= min_bytes {
+            read(self).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Borrows `len` bytes from the cursor and advances it.
     #[inline]
     pub(crate) fn read_bytes(&mut self, len: usize) -> Result<&'a [u8], MspDecodeError> {
@@ -234,6 +250,29 @@ impl<'a> PayloadReader<'a> {
                 requested: len,
             }
         })
+    }
+
+    /// Reads `count` little-endian `u16` words, checking capacity before reading.
+    #[inline]
+    pub(crate) fn read_u16_vec<const N: usize>(
+        &mut self,
+        count: usize,
+    ) -> Result<heapless::Vec<u16, N, u8>, MspDecodeError> {
+        let capacity_error = MspDecodeError::CapacityExceeded {
+            command_id: self.command_id,
+            capacity: N,
+            requested: count,
+        };
+        if count > N {
+            return Err(capacity_error);
+        }
+        let mut words = heapless::Vec::new();
+        for _ in 0..count {
+            words
+                .push(self.read_u16()?)
+                .map_err(|_word| capacity_error)?;
+        }
+        Ok(words)
     }
 
     /// Reads a 1-byte length prefix (`u8`) followed by that many bytes.
@@ -366,6 +405,19 @@ impl<'a> PayloadWriter<'a> {
         self.write_bytes(&[value])
     }
 
+    /// Writes a length or element count as one byte.
+    #[inline]
+    pub(crate) fn write_u8_len(&mut self, len: usize) -> Result<(), MspEncodeError> {
+        self.write_u8(Self::u8_len(len)?)
+    }
+
+    fn u8_len(len: usize) -> Result<u8, MspEncodeError> {
+        u8::try_from(len).map_err(|_length_conversion_error| MspEncodeError::PayloadTooLarge {
+            max: usize::from(u8::MAX),
+            actual: len,
+        })
+    }
+
     /// Writes a boolean as a single byte (`0` for `false`, `1` for `true`).
     #[inline]
     pub(crate) fn write_bool(&mut self, value: bool) -> Result<(), MspEncodeError> {
@@ -407,12 +459,7 @@ impl<'a> PayloadWriter<'a> {
     /// Writes `bytes` prefixed by its 1-byte (`u8`) length.
     #[inline]
     pub(crate) fn write_len_prefixed_bytes(&mut self, bytes: &[u8]) -> Result<(), MspEncodeError> {
-        let len = u8::try_from(bytes.len()).map_err(|_length_conversion_error| {
-            MspEncodeError::PayloadTooLarge {
-                max: usize::from(u8::MAX),
-                actual: bytes.len(),
-            }
-        })?;
+        let len = Self::u8_len(bytes.len())?;
         let actual = self.buffer.len();
         let next_pos = self
             .pos
@@ -556,7 +603,7 @@ fn encode_v1_frame(
     let xor_slice = frame_buf
         .get(PREAMBLE_LEN..xor_idx)
         .ok_or(MspEncodeError::BufferTooSmall { required, actual })?;
-    let xor = xor_slice.iter().fold(0, |acc, &b| acc ^ b);
+    let xor = xor_checksum(xor_slice);
     let xor_slot = frame_buf
         .get_mut(xor_idx)
         .ok_or(MspEncodeError::BufferTooSmall { required, actual })?;
@@ -654,7 +701,7 @@ fn encode_v2_over_v1_frame(
     let xor_slice = frame_buf
         .get(PREAMBLE_LEN..xor_idx)
         .ok_or(MspEncodeError::BufferTooSmall { required, actual })?;
-    let xor = xor_slice.iter().fold(0, |acc, &b| acc ^ b);
+    let xor = xor_checksum(xor_slice);
     let xor_slot = frame_buf
         .get_mut(xor_idx)
         .ok_or(MspEncodeError::BufferTooSmall { required, actual })?;

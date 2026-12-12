@@ -179,6 +179,23 @@ impl<const N: usize> MspParser<N> {
     }
 }
 
+pub mod __private {
+    /// Rejects repeated `(command ID, direction)` pairs in `msp_packet_enum!`.
+    pub const fn assert_unique_variants(mut variants: &[(u16, u8)]) {
+        while let Some((&(command, direction), remaining)) = variants.split_first() {
+            let mut others = remaining;
+            while let Some((&(other_command, other_direction), rest)) = others.split_first() {
+                assert!(
+                    command != other_command || direction != other_direction,
+                    "msp_packet_enum!: duplicate command and direction",
+                );
+                others = rest;
+            }
+            variants = remaining;
+        }
+    }
+}
+
 /// Defines an enum and implements [`MspDecode`] for its payload variants.
 ///
 /// Each variant wraps one [`MspPayload`]. Variants may share a command ID
@@ -207,30 +224,17 @@ macro_rules! msp_packet_enum {
             $($(#[$variant_attr])* $variant($payload)),+
         }
 
+        const _: () = $crate::__private::assert_unique_variants(&[
+            $((
+                <$payload as $crate::MspPayload>::COMMAND_ID,
+                <$payload as $crate::MspPayload>::DIRECTION as u8,
+            )),+
+        ]);
+
         impl $crate::MspDecode for $name {
             fn decode_frame(
                 frame: $crate::MspFrame<'_>,
             ) -> ::core::option::Option<::core::result::Result<Self, $crate::MspDecodeError>> {
-                const _: () = {
-                    let mut variants: &[(u16, u8)] = &[
-                        $((
-                            <$payload as $crate::MspPayload>::COMMAND_ID,
-                            <$payload as $crate::MspPayload>::DIRECTION as u8,
-                        )),+
-                    ];
-                    while let [first, remaining @ ..] = variants {
-                        let mut others = remaining;
-                        while let [other, rest @ ..] = others {
-                            ::core::assert!(
-                                first.0 != other.0 || first.1 != other.1,
-                                "msp_packet_enum!: duplicate command and direction",
-                            );
-                            others = rest;
-                        }
-                        variants = remaining;
-                    }
-                };
-
                 $(
                     if let ::core::option::Option::Some(result) =
                         <$payload as $crate::MspDecode>::decode_frame(frame)

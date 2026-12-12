@@ -174,15 +174,9 @@ impl MspPayload for MspBoardInfo {
         Ok(Self {
             identifier: reader.read_array::<4>()?,
             hardware_revision: reader.read_u16()?,
-            board_type: (reader.remaining_len() > 0)
-                .then(|| reader.read_u8())
-                .transpose()?,
-            target_capabilities: (reader.remaining_len() > 0)
-                .then(|| reader.read_u8())
-                .transpose()?,
-            target_name: (reader.remaining_len() > 0)
-                .then(|| reader.read_len_prefixed_string())
-                .transpose()?,
+            board_type: reader.read_if_remaining(1, PayloadReader::read_u8)?,
+            target_capabilities: reader.read_if_remaining(1, PayloadReader::read_u8)?,
+            target_name: reader.read_if_remaining(1, PayloadReader::read_len_prefixed_string)?,
         })
     }
 
@@ -265,28 +259,12 @@ impl MspPayload for MspBuildInfo {
                 command_id: Self::COMMAND_ID,
             });
         }
-        let requested = option_bytes / 2;
-        let capacity_error = MspDecodeError::CapacityExceeded {
-            command_id: Self::COMMAND_ID,
-            capacity: MAX_BUILD_OPTIONS,
-            requested,
-        };
-        if requested > MAX_BUILD_OPTIONS {
-            return Err(capacity_error);
-        }
-
-        let mut result = Self::new(
-            reader.read_array()?,
-            reader.read_array()?,
-            reader.read_array()?,
-        );
-        for _ in 0..requested {
-            result
-                .build_options
-                .push(reader.read_u16()?)
-                .map_err(|_capacity_error| capacity_error)?;
-        }
-        Ok(result)
+        Ok(Self {
+            build_date: reader.read_array()?,
+            build_time: reader.read_array()?,
+            git_revision: reader.read_array()?,
+            build_options: reader.read_u16_vec(option_bytes / 2)?,
+        })
     }
 
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
@@ -972,11 +950,7 @@ impl MspPayload for MspRebootRequest {
 
     fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
         let mut reader = PayloadReader::new(Self::COMMAND_ID, data);
-        let mode = if reader.remaining_len() >= 1 {
-            Some(reader.read_u8()?)
-        } else {
-            None
-        };
+        let mode = reader.read_if_remaining(1, PayloadReader::read_u8)?;
         Ok(Self { mode })
     }
 
@@ -1014,11 +988,7 @@ impl MspPayload for MspRebootResponse {
         let mut reader =
             PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
         let mode = reader.read_u8()?;
-        let msc_ready = if reader.remaining_len() >= 1 {
-            Some(reader.read_bool()?)
-        } else {
-            None
-        };
+        let msc_ready = reader.read_if_remaining(1, PayloadReader::read_bool)?;
         Ok(Self { mode, msc_ready })
     }
 

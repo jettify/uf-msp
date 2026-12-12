@@ -116,36 +116,6 @@ fn copy_values<T: Copy, const N: usize>(values: &[T]) -> Result<Vec<T, N, u8>, C
     Vec::from_slice(values).map_err(|_capacity_error| CapacityError::new(N, values.len()))
 }
 
-fn read_words<const N: usize>(
-    reader: &mut PayloadReader<'_>,
-    count: usize,
-) -> Result<Vec<u16, N, u8>, MspDecodeError> {
-    let capacity_error = MspDecodeError::CapacityExceeded {
-        command_id: MSP_OSD_CONFIG,
-        capacity: N,
-        requested: count,
-    };
-    if count > N {
-        return Err(capacity_error);
-    }
-    let mut words = Vec::new();
-    for _ in 0..count {
-        words
-            .push(reader.read_u16()?)
-            .map_err(|_word| capacity_error)?;
-    }
-    Ok(words)
-}
-
-fn write_count(writer: &mut PayloadWriter<'_>, count: usize) -> Result<(), MspEncodeError> {
-    writer.write_u8(u8::try_from(count).map_err(|_length_conversion_error| {
-        MspEncodeError::PayloadTooLarge {
-            max: usize::from(u8::MAX),
-            actual: count,
-        }
-    })?)
-}
-
 impl MspPayload for MspOsdConfig {
     const COMMAND_ID: u16 = MSP_OSD_CONFIG;
     const MIN_PAYLOAD_SIZE: usize = 14;
@@ -179,11 +149,11 @@ impl MspPayload for MspOsdConfig {
         reader.read_u8()?; // Reserved byte from the old fly-time alarm.
         let item_count = usize::from(reader.read_u8()?);
         let altitude_alarm = reader.read_u16()?;
-        let item_positions = read_words(&mut reader, item_count)?;
+        let item_positions = reader.read_u16_vec(item_count)?;
         let stat_count = usize::from(reader.read_u8()?);
         let statistics = reader.read_vec(stat_count)?;
         let timer_count = usize::from(reader.read_u8()?);
-        let timers = read_words(&mut reader, timer_count)?;
+        let timers = reader.read_u16_vec(timer_count)?;
         let enabled_warnings_low = reader.read_u16()?;
 
         let extended = if reader.remaining_len() == 0 {
@@ -195,15 +165,9 @@ impl MspPayload for MspOsdConfig {
                 profile_count: reader.read_u8()?,
                 profile_index: reader.read_u8()?,
                 stick_overlay_mode: reader.read_u8()?,
-                camera_frame: (reader.remaining_len() != 0)
-                    .then(|| reader.read_array())
-                    .transpose()?,
-                link_quality_alarm: (reader.remaining_len() != 0)
-                    .then(|| reader.read_u16())
-                    .transpose()?,
-                rssi_dbm_alarm: (reader.remaining_len() != 0)
-                    .then(|| reader.read_i16())
-                    .transpose()?,
+                camera_frame: reader.read_if_remaining(1, PayloadReader::read_array)?,
+                link_quality_alarm: reader.read_if_remaining(1, PayloadReader::read_u16)?,
+                rssi_dbm_alarm: reader.read_if_remaining(1, PayloadReader::read_i16)?,
             })
         };
 
@@ -239,13 +203,13 @@ impl MspPayload for MspOsdConfig {
         writer.write_u8(self.rssi_alarm)?;
         writer.write_u16(self.capacity_alarm)?;
         writer.write_u8(0)?;
-        write_count(&mut writer, self.item_positions().len())?;
+        writer.write_u8_len(self.item_positions().len())?;
         writer.write_u16(self.altitude_alarm)?;
         for &position in self.item_positions() {
             writer.write_u16(position)?;
         }
         writer.write_len_prefixed_bytes(self.statistics())?;
-        write_count(&mut writer, self.timers().len())?;
+        writer.write_u8_len(self.timers().len())?;
         for &timer in self.timers() {
             writer.write_u16(timer)?;
         }
@@ -349,27 +313,13 @@ impl MspSetOsdGeneralConfig {
             rssi_alarm,
             capacity_alarm,
             altitude_alarm: reader.read_u16()?,
-            enabled_warnings_low: (reader.remaining_len() >= 2)
-                .then(|| reader.read_u16())
-                .transpose()?,
-            enabled_warnings: (reader.remaining_len() >= 4)
-                .then(|| reader.read_u32())
-                .transpose()?,
-            profile_index: (reader.remaining_len() >= 1)
-                .then(|| reader.read_u8())
-                .transpose()?,
-            stick_overlay_mode: (reader.remaining_len() >= 1)
-                .then(|| reader.read_u8())
-                .transpose()?,
-            camera_frame: (reader.remaining_len() >= 2)
-                .then(|| reader.read_array())
-                .transpose()?,
-            link_quality_alarm: (reader.remaining_len() >= 2)
-                .then(|| reader.read_u16())
-                .transpose()?,
-            rssi_dbm_alarm: (reader.remaining_len() >= 2)
-                .then(|| reader.read_i16())
-                .transpose()?,
+            enabled_warnings_low: reader.read_if_remaining(2, PayloadReader::read_u16)?,
+            enabled_warnings: reader.read_if_remaining(4, PayloadReader::read_u32)?,
+            profile_index: reader.read_if_remaining(1, PayloadReader::read_u8)?,
+            stick_overlay_mode: reader.read_if_remaining(1, PayloadReader::read_u8)?,
+            camera_frame: reader.read_if_remaining(2, PayloadReader::read_array)?,
+            link_quality_alarm: reader.read_if_remaining(2, PayloadReader::read_u16)?,
+            rssi_dbm_alarm: reader.read_if_remaining(2, PayloadReader::read_i16)?,
         })
     }
 
@@ -473,9 +423,7 @@ impl MspPayload for MspSetOsdConfig {
             index => Ok(Self::Item {
                 index,
                 value: reader.read_u16()?,
-                screen: (reader.remaining_len() != 0)
-                    .then(|| reader.read_u8())
-                    .transpose()?,
+                screen: reader.read_if_remaining(1, PayloadReader::read_u8)?,
             }),
         }
     }

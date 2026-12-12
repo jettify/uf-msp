@@ -41,9 +41,7 @@ impl MspPayload for MspAnalog {
             consumed_mah: reader.read_u16()?,
             rssi: reader.read_u16()?,
             current_centiamps: reader.read_i16()?,
-            voltage_centivolts: (reader.remaining_len() > 0)
-                .then(|| reader.read_u16())
-                .transpose()?,
+            voltage_centivolts: reader.read_if_remaining(1, PayloadReader::read_u16)?,
         })
     }
 
@@ -98,9 +96,7 @@ impl MspPayload for MspBatteryState {
             consumed_mah: reader.read_u16()?,
             current_centiamps: reader.read_i16()?,
             state: reader.read_u8()?,
-            voltage_centivolts: (reader.remaining_len() > 0)
-                .then(|| reader.read_u16())
-                .transpose()?,
+            voltage_centivolts: reader.read_if_remaining(1, PayloadReader::read_u16)?,
         })
     }
 

@@ -20,6 +20,8 @@ pub use error::MspEncodeError;
 pub use error::MspError;
 pub use error::MspFrameError;
 pub use error::Result;
+#[doc(hidden)]
+pub use packets::__private;
 pub use packets::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
 pub use packets::MAX_BUILD_OPTIONS;
 pub use packets::MAX_CRAFT_NAME_LEN;
