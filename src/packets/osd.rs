@@ -6,7 +6,6 @@ use crate::CapacityError;
 use crate::MspDecodeError;
 use crate::MspDirection;
 use crate::MspEncodeError;
-use crate::MspFrame;
 use crate::MspPayload;
 use crate::codec::PayloadReader;
 use crate::codec::PayloadWriter;
@@ -27,8 +26,8 @@ const EXTENDED_SIZE: usize = 8;
 
 /// OSD settings returned by `MSP_OSD_CONFIG`.
 ///
-/// Read replies with [`crate::MspParser::next`] and decode them with
-/// [`MspOsdConfig::try_from`].
+/// Decode a frame with [`MspDecode::decode_frame`](crate::MspDecode::decode_frame)
+/// or select replies from a stream with [`crate::MspParser::decode_matching`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspOsdConfig {
@@ -95,6 +94,134 @@ impl MspOsdConfig {
     }
 }
 
+/// Cumulative trailing fields appended to [`MspOsdConfigExtended`] in Betaflight API 1.43–1.47.
+///
+/// Using an enum makes out-of-order alarm combinations unrepresentable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum MspOsdConfigTail {
+    /// API 1.43+: camera frame width and height.
+    CameraFrame { camera_frame: [u8; 2] },
+    /// API 1.46+: adds link quality alarm.
+    LinkQualityAlarm {
+        camera_frame: [u8; 2],
+        link_quality_alarm: u16,
+    },
+    /// API 1.47+: adds RSSI dBm alarm.
+    RssiDbmAlarm {
+        camera_frame: [u8; 2],
+        link_quality_alarm: u16,
+        rssi_dbm_alarm: i16,
+    },
+}
+
+impl MspOsdConfigTail {
+    #[must_use]
+    pub const fn encoded_size(&self) -> usize {
+        match self {
+            Self::CameraFrame { .. } => 2,
+            Self::LinkQualityAlarm { .. } => 4,
+            Self::RssiDbmAlarm { .. } => 6,
+        }
+    }
+
+    #[must_use]
+    pub const fn camera_frame(&self) -> [u8; 2] {
+        match *self {
+            Self::CameraFrame { camera_frame }
+            | Self::LinkQualityAlarm { camera_frame, .. }
+            | Self::RssiDbmAlarm { camera_frame, .. } => camera_frame,
+        }
+    }
+
+    #[must_use]
+    pub const fn link_quality_alarm(&self) -> Option<u16> {
+        match *self {
+            Self::CameraFrame { .. } => None,
+            Self::LinkQualityAlarm {
+                link_quality_alarm, ..
+            }
+            | Self::RssiDbmAlarm {
+                link_quality_alarm, ..
+            } => Some(link_quality_alarm),
+        }
+    }
+
+    #[must_use]
+    pub const fn rssi_dbm_alarm(&self) -> Option<i16> {
+        match *self {
+            Self::CameraFrame { .. } | Self::LinkQualityAlarm { .. } => None,
+            Self::RssiDbmAlarm { rssi_dbm_alarm, .. } => Some(rssi_dbm_alarm),
+        }
+    }
+
+    fn from_reader_strict(reader: &mut PayloadReader<'_>) -> Result<Option<Self>, MspDecodeError> {
+        if reader.remaining_len() == 0 {
+            return Ok(None);
+        }
+        let camera_frame = reader.read_array()?;
+        if reader.remaining_len() == 0 {
+            return Ok(Some(Self::CameraFrame { camera_frame }));
+        }
+        let link_quality_alarm = reader.read_u16()?;
+        if reader.remaining_len() == 0 {
+            return Ok(Some(Self::LinkQualityAlarm {
+                camera_frame,
+                link_quality_alarm,
+            }));
+        }
+        Ok(Some(Self::RssiDbmAlarm {
+            camera_frame,
+            link_quality_alarm,
+            rssi_dbm_alarm: reader.read_i16()?,
+        }))
+    }
+
+    fn from_reader_lenient(reader: &mut PayloadReader<'_>) -> Result<Option<Self>, MspDecodeError> {
+        if reader.remaining_len() < 2 {
+            return Ok(None);
+        }
+        let camera_frame = reader.read_array()?;
+        if reader.remaining_len() < 2 {
+            return Ok(Some(Self::CameraFrame { camera_frame }));
+        }
+        let link_quality_alarm = reader.read_u16()?;
+        if reader.remaining_len() < 2 {
+            return Ok(Some(Self::LinkQualityAlarm {
+                camera_frame,
+                link_quality_alarm,
+            }));
+        }
+        Ok(Some(Self::RssiDbmAlarm {
+            camera_frame,
+            link_quality_alarm,
+            rssi_dbm_alarm: reader.read_i16()?,
+        }))
+    }
+
+    fn write_to(&self, writer: &mut PayloadWriter<'_>) -> Result<(), MspEncodeError> {
+        match *self {
+            Self::CameraFrame { camera_frame } => writer.write_bytes(&camera_frame),
+            Self::LinkQualityAlarm {
+                camera_frame,
+                link_quality_alarm,
+            } => {
+                writer.write_bytes(&camera_frame)?;
+                writer.write_u16(link_quality_alarm)
+            }
+            Self::RssiDbmAlarm {
+                camera_frame,
+                link_quality_alarm,
+                rssi_dbm_alarm,
+            } => {
+                writer.write_bytes(&camera_frame)?;
+                writer.write_u16(link_quality_alarm)?;
+                writer.write_i16(rssi_dbm_alarm)
+            }
+        }
+    }
+}
+
 /// Fields appended to the OSD response since Betaflight MSP API 1.41.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -104,12 +231,34 @@ pub struct MspOsdConfigExtended {
     pub profile_count: u8,
     pub profile_index: u8,
     pub stick_overlay_mode: u8,
-    /// Camera frame width and height (API 1.43).
-    pub camera_frame: Option<[u8; 2]>,
-    /// Requires the camera frame fields (API 1.46).
-    pub link_quality_alarm: Option<u16>,
-    /// Requires the link quality alarm field (API 1.47).
-    pub rssi_dbm_alarm: Option<i16>,
+    /// Optional trailing camera frame and RF alarm fields (API 1.43–1.47).
+    pub tail: Option<MspOsdConfigTail>,
+}
+
+impl MspOsdConfigExtended {
+    #[must_use]
+    pub const fn camera_frame(&self) -> Option<[u8; 2]> {
+        match &self.tail {
+            Some(tail) => Some(tail.camera_frame()),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn link_quality_alarm(&self) -> Option<u16> {
+        match &self.tail {
+            Some(tail) => tail.link_quality_alarm(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn rssi_dbm_alarm(&self) -> Option<i16> {
+        match &self.tail {
+            Some(tail) => tail.rssi_dbm_alarm(),
+            None => None,
+        }
+    }
 }
 
 fn copy_values<T: Copy, const N: usize>(values: &[T]) -> Result<Vec<T, N, u8>, CapacityError> {
@@ -122,14 +271,7 @@ impl MspPayload for MspOsdConfig {
 
     fn payload_size(&self) -> usize {
         let extended_size = self.extended.map_or(0, |ext| {
-            [
-                EXTENDED_SIZE,
-                ext.camera_frame.map_or(0, |_| 2),
-                ext.link_quality_alarm.map_or(0, |_| 2),
-                ext.rssi_dbm_alarm.map_or(0, |_| 2),
-            ]
-            .into_iter()
-            .sum()
+            EXTENDED_SIZE.saturating_add(ext.tail.map_or(0, |tail| tail.encoded_size()))
         });
         Self::MIN_PAYLOAD_SIZE
             .saturating_add(size_of_val(self.item_positions()))
@@ -165,9 +307,7 @@ impl MspPayload for MspOsdConfig {
                 profile_count: reader.read_u8()?,
                 profile_index: reader.read_u8()?,
                 stick_overlay_mode: reader.read_u8()?,
-                camera_frame: reader.read_if_remaining(1, PayloadReader::read_array)?,
-                link_quality_alarm: reader.read_if_remaining(1, PayloadReader::read_u16)?,
-                rssi_dbm_alarm: reader.read_if_remaining(1, PayloadReader::read_i16)?,
+                tail: MspOsdConfigTail::from_reader_strict(&mut reader)?,
             })
         };
 
@@ -187,15 +327,6 @@ impl MspPayload for MspOsdConfig {
     }
 
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
-        if let Some(ext) = self.extended
-            && ((ext.link_quality_alarm.is_some() && ext.camera_frame.is_none())
-                || (ext.rssi_dbm_alarm.is_some() && ext.link_quality_alarm.is_none()))
-        {
-            return Err(MspEncodeError::InvalidPayload {
-                command_id: Self::COMMAND_ID,
-            });
-        }
-
         let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
         writer.write_u8(self.flags)?;
         writer.write_u8(self.video_system)?;
@@ -220,40 +351,11 @@ impl MspPayload for MspOsdConfig {
             writer.write_u8(ext.profile_count)?;
             writer.write_u8(ext.profile_index)?;
             writer.write_u8(ext.stick_overlay_mode)?;
-            if let Some(frame) = ext.camera_frame {
-                writer.write_bytes(&frame)?;
-            }
-            if let Some(alarm) = ext.link_quality_alarm {
-                writer.write_u16(alarm)?;
-            }
-            if let Some(alarm) = ext.rssi_dbm_alarm {
-                writer.write_i16(alarm)?;
+            if let Some(tail) = ext.tail {
+                tail.write_to(&mut writer)?;
             }
         }
         Ok(writer.written())
-    }
-}
-
-impl TryFrom<MspFrame<'_>> for MspOsdConfig {
-    type Error = MspDecodeError;
-
-    /// Decodes the settings from a validated OSD reply frame.
-    ///
-    /// # Errors
-    ///
-    /// Returns `UnsupportedCommand` for a different command or an OSD request,
-    /// `RemoteError` for an OSD error reply, or a payload error for malformed settings.
-    fn try_from(frame: MspFrame<'_>) -> Result<Self, Self::Error> {
-        let command_id = frame.command_id();
-        match frame.direction() {
-            MspDirection::Response if command_id == Self::COMMAND_ID => {
-                Self::from_bytes(frame.payload())
-            }
-            MspDirection::Error if command_id == Self::COMMAND_ID => {
-                Err(MspDecodeError::RemoteError { command_id })
-            }
-            _ => Err(MspDecodeError::UnsupportedCommand { command_id }),
-        }
     }
 }
 
@@ -276,12 +378,169 @@ pub enum MspSetOsdConfig {
     },
 }
 
-/// General OSD settings for the `0xff` setter address.
+/// Optional trailing fields for [`MspSetOsdGeneralConfig`].
 ///
-/// Betaflight uses the remaining payload length to decide which optional fields
-/// to read. Use the 16-bit warning field before the 32-bit field. Fields after
-/// the profile index form a contiguous suffix. A profile index can also be
-/// sent alone, without either warning field.
+/// Betaflight decodes these fields based on remaining payload length; modeling
+/// the valid combinations as an enum makes ambiguous wire layouts unrepresentable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum MspSetOsdGeneralTail {
+    /// Profile index only (no warning masks).
+    Profile { profile_index: u8 },
+    /// 16-bit warning mask only.
+    Warnings16 { enabled_warnings_low: u16 },
+    /// 16-bit warning mask, profile index, and optional stick overlay mode.
+    Warnings16Profile {
+        enabled_warnings_low: u16,
+        profile_index: u8,
+        stick_overlay_mode: Option<u8>,
+    },
+    /// 16-bit and 32-bit warning masks (API 1.41+).
+    Warnings32 {
+        enabled_warnings_low: u16,
+        enabled_warnings: u32,
+    },
+    /// 16-bit and 32-bit warning masks plus profile index.
+    Warnings32Profile {
+        enabled_warnings_low: u16,
+        enabled_warnings: u32,
+        profile_index: u8,
+    },
+    /// Full modern layout: warning masks, profile, stick overlay, and optional API 1.43–1.47 tail.
+    Full {
+        enabled_warnings_low: u16,
+        enabled_warnings: u32,
+        profile_index: u8,
+        stick_overlay_mode: u8,
+        tail: Option<MspOsdConfigTail>,
+    },
+}
+
+impl MspSetOsdGeneralTail {
+    #[must_use]
+    pub const fn encoded_size(&self) -> usize {
+        match *self {
+            Self::Profile { .. } => 1,
+            Self::Warnings16 { .. } => 2,
+            Self::Warnings16Profile {
+                stick_overlay_mode, ..
+            } => {
+                if stick_overlay_mode.is_some() {
+                    4
+                } else {
+                    3
+                }
+            }
+            Self::Warnings32 { .. } => 6,
+            Self::Warnings32Profile { .. } => 7,
+            Self::Full { tail, .. } => match tail {
+                Some(tail) => 8usize.saturating_add(tail.encoded_size()),
+                None => 8,
+            },
+        }
+    }
+
+    #[must_use]
+    pub const fn enabled_warnings_low(&self) -> Option<u16> {
+        match *self {
+            Self::Profile { .. } => None,
+            Self::Warnings16 {
+                enabled_warnings_low,
+            }
+            | Self::Warnings16Profile {
+                enabled_warnings_low,
+                ..
+            }
+            | Self::Warnings32 {
+                enabled_warnings_low,
+                ..
+            }
+            | Self::Warnings32Profile {
+                enabled_warnings_low,
+                ..
+            }
+            | Self::Full {
+                enabled_warnings_low,
+                ..
+            } => Some(enabled_warnings_low),
+        }
+    }
+
+    #[must_use]
+    pub const fn enabled_warnings(&self) -> Option<u32> {
+        match *self {
+            Self::Profile { .. } | Self::Warnings16 { .. } | Self::Warnings16Profile { .. } => None,
+            Self::Warnings32 {
+                enabled_warnings, ..
+            }
+            | Self::Warnings32Profile {
+                enabled_warnings, ..
+            }
+            | Self::Full {
+                enabled_warnings, ..
+            } => Some(enabled_warnings),
+        }
+    }
+
+    #[must_use]
+    pub const fn profile_index(&self) -> Option<u8> {
+        match *self {
+            Self::Warnings16 { .. } | Self::Warnings32 { .. } => None,
+            Self::Profile { profile_index }
+            | Self::Warnings16Profile { profile_index, .. }
+            | Self::Warnings32Profile { profile_index, .. }
+            | Self::Full { profile_index, .. } => Some(profile_index),
+        }
+    }
+
+    #[must_use]
+    pub const fn stick_overlay_mode(&self) -> Option<u8> {
+        match *self {
+            Self::Profile { .. }
+            | Self::Warnings16 { .. }
+            | Self::Warnings32 { .. }
+            | Self::Warnings32Profile { .. } => None,
+            Self::Warnings16Profile {
+                stick_overlay_mode, ..
+            } => stick_overlay_mode,
+            Self::Full {
+                stick_overlay_mode, ..
+            } => Some(stick_overlay_mode),
+        }
+    }
+
+    #[must_use]
+    pub const fn camera_frame(&self) -> Option<[u8; 2]> {
+        match *self {
+            Self::Full {
+                tail: Some(tail), ..
+            } => Some(tail.camera_frame()),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn link_quality_alarm(&self) -> Option<u16> {
+        match *self {
+            Self::Full {
+                tail: Some(tail), ..
+            } => tail.link_quality_alarm(),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn rssi_dbm_alarm(&self) -> Option<i16> {
+        match *self {
+            Self::Full {
+                tail: Some(tail), ..
+            } => tail.rssi_dbm_alarm(),
+            _ => None,
+        }
+    }
+}
+
+/// General OSD settings for the `0xff` setter address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MspSetOsdGeneralConfig {
@@ -290,73 +549,134 @@ pub struct MspSetOsdGeneralConfig {
     pub rssi_alarm: u8,
     pub capacity_alarm: u16,
     pub altitude_alarm: u16,
-    pub enabled_warnings_low: Option<u16>,
-    pub enabled_warnings: Option<u32>,
-    pub profile_index: Option<u8>,
-    pub stick_overlay_mode: Option<u8>,
-    /// Camera frame width and height.
-    pub camera_frame: Option<[u8; 2]>,
-    pub link_quality_alarm: Option<u16>,
-    pub rssi_dbm_alarm: Option<i16>,
+    pub tail: Option<MspSetOsdGeneralTail>,
 }
 
 impl MspSetOsdGeneralConfig {
+    #[must_use]
+    pub const fn enabled_warnings_low(&self) -> Option<u16> {
+        match &self.tail {
+            Some(tail) => tail.enabled_warnings_low(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn enabled_warnings(&self) -> Option<u32> {
+        match &self.tail {
+            Some(tail) => tail.enabled_warnings(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn profile_index(&self) -> Option<u8> {
+        match &self.tail {
+            Some(tail) => tail.profile_index(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn stick_overlay_mode(&self) -> Option<u8> {
+        match &self.tail {
+            Some(tail) => tail.stick_overlay_mode(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn camera_frame(&self) -> Option<[u8; 2]> {
+        match &self.tail {
+            Some(tail) => tail.camera_frame(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn link_quality_alarm(&self) -> Option<u16> {
+        match &self.tail {
+            Some(tail) => tail.link_quality_alarm(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn rssi_dbm_alarm(&self) -> Option<i16> {
+        match &self.tail {
+            Some(tail) => tail.rssi_dbm_alarm(),
+            None => None,
+        }
+    }
+
     fn from_reader(reader: &mut PayloadReader<'_>) -> Result<Self, MspDecodeError> {
         let video_system = reader.read_u8()?;
         let units = reader.read_u8()?;
         let rssi_alarm = reader.read_u8()?;
         let capacity_alarm = reader.read_u16()?;
         reader.read_u16()?; // Unused fly-time alarm.
+        let altitude_alarm = reader.read_u16()?;
+        let tail = if reader.remaining_len() >= 2 {
+            let enabled_warnings_low = reader.read_u16()?;
+            if reader.remaining_len() >= 4 {
+                let enabled_warnings = reader.read_u32()?;
+                if reader.remaining_len() >= 1 {
+                    let profile_index = reader.read_u8()?;
+                    if reader.remaining_len() >= 1 {
+                        let stick_overlay_mode = reader.read_u8()?;
+                        let tail = MspOsdConfigTail::from_reader_lenient(reader)?;
+                        Some(MspSetOsdGeneralTail::Full {
+                            enabled_warnings_low,
+                            enabled_warnings,
+                            profile_index,
+                            stick_overlay_mode,
+                            tail,
+                        })
+                    } else {
+                        Some(MspSetOsdGeneralTail::Warnings32Profile {
+                            enabled_warnings_low,
+                            enabled_warnings,
+                            profile_index,
+                        })
+                    }
+                } else {
+                    Some(MspSetOsdGeneralTail::Warnings32 {
+                        enabled_warnings_low,
+                        enabled_warnings,
+                    })
+                }
+            } else if reader.remaining_len() >= 1 {
+                let profile_index = reader.read_u8()?;
+                let stick_overlay_mode = reader.read_if_remaining(1, PayloadReader::read_u8)?;
+                Some(MspSetOsdGeneralTail::Warnings16Profile {
+                    enabled_warnings_low,
+                    profile_index,
+                    stick_overlay_mode,
+                })
+            } else {
+                Some(MspSetOsdGeneralTail::Warnings16 {
+                    enabled_warnings_low,
+                })
+            }
+        } else if reader.remaining_len() >= 1 {
+            Some(MspSetOsdGeneralTail::Profile {
+                profile_index: reader.read_u8()?,
+            })
+        } else {
+            None
+        };
         Ok(Self {
             video_system,
             units,
             rssi_alarm,
             capacity_alarm,
-            altitude_alarm: reader.read_u16()?,
-            enabled_warnings_low: reader.read_if_remaining(2, PayloadReader::read_u16)?,
-            enabled_warnings: reader.read_if_remaining(4, PayloadReader::read_u32)?,
-            profile_index: reader.read_if_remaining(1, PayloadReader::read_u8)?,
-            stick_overlay_mode: reader.read_if_remaining(1, PayloadReader::read_u8)?,
-            camera_frame: reader.read_if_remaining(2, PayloadReader::read_array)?,
-            link_quality_alarm: reader.read_if_remaining(2, PayloadReader::read_u16)?,
-            rssi_dbm_alarm: reader.read_if_remaining(2, PayloadReader::read_i16)?,
+            altitude_alarm,
+            tail,
         })
     }
 
     fn payload_size(&self) -> usize {
-        [
-            GENERAL_SIZE,
-            self.enabled_warnings_low.map_or(0, |_| 2),
-            self.enabled_warnings.map_or(0, |_| 4),
-            usize::from(self.profile_index.is_some()),
-            usize::from(self.stick_overlay_mode.is_some()),
-            self.camera_frame.map_or(0, |_| 2),
-            self.link_quality_alarm.map_or(0, |_| 2),
-            self.rssi_dbm_alarm.map_or(0, |_| 2),
-        ]
-        .into_iter()
-        .sum()
-    }
-
-    fn validate(&self) -> Result<(), MspEncodeError> {
-        // Betaflight decodes optional trailing fields using `remaining_len() >= N` checks, so:
-        // - `profile_index` + `stick_overlay_mode` (2 bytes) without `enabled_warnings_low`
-        //   would be misread as `enabled_warnings_low`;
-        // - `profile_index` + `stick_overlay_mode` + `camera_frame` (4 bytes) without
-        //   `enabled_warnings` would be misread as `enabled_warnings`.
-        if (self.enabled_warnings.is_some() && self.enabled_warnings_low.is_none())
-            || (self.stick_overlay_mode.is_some()
-                && (self.profile_index.is_none() || self.enabled_warnings_low.is_none()))
-            || (self.camera_frame.is_some()
-                && (self.stick_overlay_mode.is_none() || self.enabled_warnings.is_none()))
-            || (self.link_quality_alarm.is_some() && self.camera_frame.is_none())
-            || (self.rssi_dbm_alarm.is_some() && self.link_quality_alarm.is_none())
-        {
-            return Err(MspEncodeError::InvalidPayload {
-                command_id: MSP_SET_OSD_CONFIG,
-            });
-        }
-        Ok(())
+        GENERAL_SIZE.saturating_add(self.tail.map_or(0, |tail| tail.encoded_size()))
     }
 
     fn write_to(&self, writer: &mut PayloadWriter<'_>) -> Result<(), MspEncodeError> {
@@ -367,26 +687,59 @@ impl MspSetOsdGeneralConfig {
         writer.write_u16(self.capacity_alarm)?;
         writer.write_u16(0)?;
         writer.write_u16(self.altitude_alarm)?;
-        if let Some(warnings) = self.enabled_warnings_low {
-            writer.write_u16(warnings)?;
-        }
-        if let Some(warnings) = self.enabled_warnings {
-            writer.write_u32(warnings)?;
-        }
-        if let Some(profile) = self.profile_index {
-            writer.write_u8(profile)?;
-        }
-        if let Some(mode) = self.stick_overlay_mode {
-            writer.write_u8(mode)?;
-        }
-        if let Some(frame) = self.camera_frame {
-            writer.write_bytes(&frame)?;
-        }
-        if let Some(alarm) = self.link_quality_alarm {
-            writer.write_u16(alarm)?;
-        }
-        if let Some(alarm) = self.rssi_dbm_alarm {
-            writer.write_i16(alarm)?;
+        if let Some(tail) = self.tail {
+            match tail {
+                MspSetOsdGeneralTail::Profile { profile_index } => {
+                    writer.write_u8(profile_index)?;
+                }
+                MspSetOsdGeneralTail::Warnings16 {
+                    enabled_warnings_low,
+                } => {
+                    writer.write_u16(enabled_warnings_low)?;
+                }
+                MspSetOsdGeneralTail::Warnings16Profile {
+                    enabled_warnings_low,
+                    profile_index,
+                    stick_overlay_mode,
+                } => {
+                    writer.write_u16(enabled_warnings_low)?;
+                    writer.write_u8(profile_index)?;
+                    if let Some(mode) = stick_overlay_mode {
+                        writer.write_u8(mode)?;
+                    }
+                }
+                MspSetOsdGeneralTail::Warnings32 {
+                    enabled_warnings_low,
+                    enabled_warnings,
+                } => {
+                    writer.write_u16(enabled_warnings_low)?;
+                    writer.write_u32(enabled_warnings)?;
+                }
+                MspSetOsdGeneralTail::Warnings32Profile {
+                    enabled_warnings_low,
+                    enabled_warnings,
+                    profile_index,
+                } => {
+                    writer.write_u16(enabled_warnings_low)?;
+                    writer.write_u32(enabled_warnings)?;
+                    writer.write_u8(profile_index)?;
+                }
+                MspSetOsdGeneralTail::Full {
+                    enabled_warnings_low,
+                    enabled_warnings,
+                    profile_index,
+                    stick_overlay_mode,
+                    tail,
+                } => {
+                    writer.write_u16(enabled_warnings_low)?;
+                    writer.write_u32(enabled_warnings)?;
+                    writer.write_u8(profile_index)?;
+                    writer.write_u8(stick_overlay_mode)?;
+                    if let Some(tail) = tail {
+                        tail.write_to(writer)?;
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -429,16 +782,12 @@ impl MspPayload for MspSetOsdConfig {
     }
 
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
-        match self {
-            Self::General(config) => config.validate()?,
-            Self::Timer { .. } => {}
-            Self::Item { index, .. } => {
-                if matches!(*index, GENERAL_ADDRESS | TIMER_ADDRESS) {
-                    return Err(MspEncodeError::InvalidPayload {
-                        command_id: Self::COMMAND_ID,
-                    });
-                }
-            }
+        if let Self::Item { index, .. } = self
+            && matches!(*index, GENERAL_ADDRESS | TIMER_ADDRESS)
+        {
+            return Err(MspEncodeError::InvalidPayload {
+                command_id: Self::COMMAND_ID,
+            });
         }
         let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
         match self {

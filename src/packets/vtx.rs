@@ -113,52 +113,212 @@ impl MspPayload for MspVtxConfig {
 pub struct MspSetVtxConfig {
     /// Encoded band/channel index or a frequency in MHz, as interpreted by the receiver.
     pub frequency_or_channel: u16,
-    /// Omit to send just the two-byte channel or frequency.
-    pub power: Option<MspSetVtxPower>,
+    /// Optional trailing fields for longer Betaflight / ExpressLRS payloads.
+    pub tail: Option<MspSetVtxTail>,
 }
 
-/// Optional power and pit-mode fields of `MSP_SET_VTX_CONFIG`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct MspSetVtxPower {
-    pub power: u8,
-    /// Raw pit-mode byte, including values passed through by ExpressLRS.
-    pub pit_mode: u8,
-    pub disarm: Option<MspSetVtxDisarm>,
+impl MspSetVtxConfig {
+    #[must_use]
+    pub const fn power(&self) -> Option<u8> {
+        match &self.tail {
+            Some(tail) => Some(tail.power()),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn pit_mode(&self) -> Option<u8> {
+        match &self.tail {
+            Some(tail) => Some(tail.pit_mode()),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn low_power_disarm(&self) -> Option<u8> {
+        match &self.tail {
+            Some(tail) => tail.low_power_disarm(),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn pit_mode_frequency_mhz(&self) -> Option<u16> {
+        match &self.tail {
+            Some(tail) => tail.pit_mode_frequency_mhz(),
+            None => None,
+        }
+    }
+
+    /// Returns `(band, channel, frequency_mhz)` if explicit tuning fields are present.
+    #[must_use]
+    pub const fn tuning(&self) -> Option<(u8, u8, u16)> {
+        match &self.tail {
+            Some(tail) => tail.tuning(),
+            None => None,
+        }
+    }
+
+    /// Returns `(dimensions, clear)` if VTX table setup fields are present.
+    #[must_use]
+    pub const fn table(&self) -> Option<(MspVtxTableDimensions, bool)> {
+        match &self.tail {
+            Some(tail) => tail.table(),
+            None => None,
+        }
+    }
 }
 
-/// Optional low-power disarm mode and API 1.42 fields.
+/// Cumulative trailing fields for [`MspSetVtxConfig`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct MspSetVtxDisarm {
-    pub low_power_disarm: u8,
-    pub pit_mode_frequency: Option<MspSetVtxPitMode>,
+pub enum MspSetVtxTail {
+    /// 4-byte payload: adds power level and pit mode.
+    Power {
+        power: u8,
+        /// Raw pit-mode byte, including values passed through by ExpressLRS.
+        pit_mode: u8,
+    },
+    /// 5-byte payload: adds low-power disarm mode.
+    Disarm {
+        power: u8,
+        pit_mode: u8,
+        low_power_disarm: u8,
+    },
+    /// 7-byte payload (API 1.42+): adds pit-mode frequency.
+    PitModeFrequency {
+        power: u8,
+        pit_mode: u8,
+        low_power_disarm: u8,
+        pit_mode_frequency_mhz: u16,
+    },
+    /// 11-byte payload: adds explicit band, channel, and frequency.
+    Tuning {
+        power: u8,
+        pit_mode: u8,
+        low_power_disarm: u8,
+        pit_mode_frequency_mhz: u16,
+        band: u8,
+        channel: u8,
+        frequency_mhz: u16,
+    },
+    /// 15-byte payload: adds VTX table dimensions and clear flag.
+    Table {
+        power: u8,
+        pit_mode: u8,
+        low_power_disarm: u8,
+        pit_mode_frequency_mhz: u16,
+        band: u8,
+        channel: u8,
+        frequency_mhz: u16,
+        dimensions: MspVtxTableDimensions,
+        clear: bool,
+    },
 }
 
-/// Optional pit-mode frequency and explicit tuning fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct MspSetVtxPitMode {
-    pub frequency_mhz: u16,
-    pub tuning: Option<MspSetVtxTuning>,
-}
+impl MspSetVtxTail {
+    #[must_use]
+    pub const fn encoded_size(&self) -> usize {
+        match self {
+            Self::Power { .. } => 2,
+            Self::Disarm { .. } => 3,
+            Self::PitModeFrequency { .. } => 5,
+            Self::Tuning { .. } => 9,
+            Self::Table { .. } => 13,
+        }
+    }
 
-/// Explicit tuning fields and optional table setup.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct MspSetVtxTuning {
-    pub band: u8,
-    pub channel: u8,
-    pub frequency_mhz: u16,
-    pub table: Option<MspSetVtxTable>,
-}
+    #[must_use]
+    pub const fn power(&self) -> u8 {
+        match *self {
+            Self::Power { power, .. }
+            | Self::Disarm { power, .. }
+            | Self::PitModeFrequency { power, .. }
+            | Self::Tuning { power, .. }
+            | Self::Table { power, .. } => power,
+        }
+    }
 
-/// VTX table setup fields in `MSP_SET_VTX_CONFIG`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct MspSetVtxTable {
-    pub dimensions: MspVtxTableDimensions,
-    pub clear: bool,
+    #[must_use]
+    pub const fn pit_mode(&self) -> u8 {
+        match *self {
+            Self::Power { pit_mode, .. }
+            | Self::Disarm { pit_mode, .. }
+            | Self::PitModeFrequency { pit_mode, .. }
+            | Self::Tuning { pit_mode, .. }
+            | Self::Table { pit_mode, .. } => pit_mode,
+        }
+    }
+
+    #[must_use]
+    pub const fn low_power_disarm(&self) -> Option<u8> {
+        match *self {
+            Self::Power { .. } => None,
+            Self::Disarm {
+                low_power_disarm, ..
+            }
+            | Self::PitModeFrequency {
+                low_power_disarm, ..
+            }
+            | Self::Tuning {
+                low_power_disarm, ..
+            }
+            | Self::Table {
+                low_power_disarm, ..
+            } => Some(low_power_disarm),
+        }
+    }
+
+    #[must_use]
+    pub const fn pit_mode_frequency_mhz(&self) -> Option<u16> {
+        match *self {
+            Self::Power { .. } | Self::Disarm { .. } => None,
+            Self::PitModeFrequency {
+                pit_mode_frequency_mhz,
+                ..
+            }
+            | Self::Tuning {
+                pit_mode_frequency_mhz,
+                ..
+            }
+            | Self::Table {
+                pit_mode_frequency_mhz,
+                ..
+            } => Some(pit_mode_frequency_mhz),
+        }
+    }
+
+    #[must_use]
+    pub const fn tuning(&self) -> Option<(u8, u8, u16)> {
+        match *self {
+            Self::Power { .. } | Self::Disarm { .. } | Self::PitModeFrequency { .. } => None,
+            Self::Tuning {
+                band,
+                channel,
+                frequency_mhz,
+                ..
+            }
+            | Self::Table {
+                band,
+                channel,
+                frequency_mhz,
+                ..
+            } => Some((band, channel, frequency_mhz)),
+        }
+    }
+
+    #[must_use]
+    pub const fn table(&self) -> Option<(MspVtxTableDimensions, bool)> {
+        match *self {
+            Self::Power { .. }
+            | Self::Disarm { .. }
+            | Self::PitModeFrequency { .. }
+            | Self::Tuning { .. } => None,
+            Self::Table {
+                dimensions, clear, ..
+            } => Some((dimensions, clear)),
+        }
+    }
 }
 
 impl MspPayload for MspSetVtxConfig {
@@ -167,90 +327,97 @@ impl MspPayload for MspSetVtxConfig {
     const MIN_PAYLOAD_SIZE: usize = 2;
 
     fn payload_size(&self) -> usize {
-        let Some(power) = self.power else { return 2 };
-        let Some(disarm) = power.disarm else { return 4 };
-        let Some(pit_mode) = disarm.pit_mode_frequency else {
-            return 5;
-        };
-        let Some(tuning) = pit_mode.tuning else {
-            return 7;
-        };
-        if tuning.table.is_some() { 15 } else { 11 }
+        Self::MIN_PAYLOAD_SIZE.saturating_add(self.tail.map_or(0, |tail| tail.encoded_size()))
     }
 
     fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
         let mut reader =
             PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
         let frequency_or_channel = reader.read_u16()?;
-        let mut config = Self {
-            frequency_or_channel,
-            power: None,
+        let tail = if reader.remaining_len() == 0 {
+            None
+        } else {
+            let power = reader.read_u8()?;
+            let pit_mode = reader.read_u8()?;
+            if reader.remaining_len() == 0 {
+                Some(MspSetVtxTail::Power { power, pit_mode })
+            } else {
+                let low_power_disarm = reader.read_u8()?;
+                if reader.remaining_len() == 0 {
+                    Some(MspSetVtxTail::Disarm {
+                        power,
+                        pit_mode,
+                        low_power_disarm,
+                    })
+                } else {
+                    let pit_mode_frequency_mhz = reader.read_u16()?;
+                    if reader.remaining_len() == 0 {
+                        Some(MspSetVtxTail::PitModeFrequency {
+                            power,
+                            pit_mode,
+                            low_power_disarm,
+                            pit_mode_frequency_mhz,
+                        })
+                    } else {
+                        let band = reader.read_u8()?;
+                        let channel = reader.read_u8()?;
+                        let frequency_mhz = reader.read_u16()?;
+                        if reader.remaining_len() == 0 {
+                            Some(MspSetVtxTail::Tuning {
+                                power,
+                                pit_mode,
+                                low_power_disarm,
+                                pit_mode_frequency_mhz,
+                                band,
+                                channel,
+                                frequency_mhz,
+                            })
+                        } else {
+                            let dimensions = MspVtxTableDimensions::read(&mut reader)?;
+                            let clear = reader.read_bool()?;
+                            Some(MspSetVtxTail::Table {
+                                power,
+                                pit_mode,
+                                low_power_disarm,
+                                pit_mode_frequency_mhz,
+                                band,
+                                channel,
+                                frequency_mhz,
+                                dimensions,
+                                clear,
+                            })
+                        }
+                    }
+                }
+            }
         };
-        if reader.remaining_len() == 0 {
-            return Ok(config);
-        }
-        let power = config.power.insert(MspSetVtxPower {
-            power: reader.read_u8()?,
-            pit_mode: reader.read_u8()?,
-            disarm: None,
-        });
-        if reader.remaining_len() == 0 {
-            return Ok(config);
-        }
-        let disarm = power.disarm.insert(MspSetVtxDisarm {
-            low_power_disarm: reader.read_u8()?,
-            pit_mode_frequency: None,
-        });
-        if reader.remaining_len() == 0 {
-            return Ok(config);
-        }
-        let pit_mode = disarm.pit_mode_frequency.insert(MspSetVtxPitMode {
-            frequency_mhz: reader.read_u16()?,
-            tuning: None,
-        });
-        if reader.remaining_len() == 0 {
-            return Ok(config);
-        }
-        let tuning = pit_mode.tuning.insert(MspSetVtxTuning {
-            band: reader.read_u8()?,
-            channel: reader.read_u8()?,
-            frequency_mhz: reader.read_u16()?,
-            table: None,
-        });
-        if reader.remaining_len() != 0 {
-            tuning.table = Some(MspSetVtxTable {
-                dimensions: MspVtxTableDimensions::read(&mut reader)?,
-                clear: reader.read_bool()?,
-            });
-        }
-        Ok(config)
+        Ok(Self {
+            frequency_or_channel,
+            tail,
+        })
     }
 
     fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
         let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
         writer.write_u16(self.frequency_or_channel)?;
-        let Some(power) = self.power else {
-            return Ok(writer.written());
-        };
-        writer.write_u8(power.power)?;
-        writer.write_u8(power.pit_mode)?;
-        let Some(disarm) = power.disarm else {
-            return Ok(writer.written());
-        };
-        writer.write_u8(disarm.low_power_disarm)?;
-        let Some(pit_mode) = disarm.pit_mode_frequency else {
-            return Ok(writer.written());
-        };
-        writer.write_u16(pit_mode.frequency_mhz)?;
-        let Some(tuning) = pit_mode.tuning else {
-            return Ok(writer.written());
-        };
-        writer.write_u8(tuning.band)?;
-        writer.write_u8(tuning.channel)?;
-        writer.write_u16(tuning.frequency_mhz)?;
-        if let Some(table) = tuning.table {
-            table.dimensions.write(&mut writer)?;
-            writer.write_bool(table.clear)?;
+        if let Some(tail) = self.tail {
+            writer.write_u8(tail.power())?;
+            writer.write_u8(tail.pit_mode())?;
+            if let Some(low_power_disarm) = tail.low_power_disarm() {
+                writer.write_u8(low_power_disarm)?;
+            }
+            if let Some(pit_mode_frequency_mhz) = tail.pit_mode_frequency_mhz() {
+                writer.write_u16(pit_mode_frequency_mhz)?;
+            }
+            if let Some((band, channel, frequency_mhz)) = tail.tuning() {
+                writer.write_u8(band)?;
+                writer.write_u8(channel)?;
+                writer.write_u16(frequency_mhz)?;
+            }
+            if let Some((dimensions, clear)) = tail.table() {
+                dimensions.write(&mut writer)?;
+                writer.write_bool(clear)?;
+            }
         }
         Ok(writer.written())
     }

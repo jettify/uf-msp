@@ -143,7 +143,14 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::MspSensorGps>();
     assert_defmt_format::<uf_msp::MspSensorOpticalFlow>();
     assert_defmt_format::<uf_msp::MspSensorRangefinder>();
+    assert_defmt_format::<uf_msp::MspOsdConfig>();
+    assert_defmt_format::<uf_msp::MspOsdConfigExtended>();
+    assert_defmt_format::<uf_msp::MspOsdConfigTail>();
+    assert_defmt_format::<uf_msp::MspSetOsdConfig>();
+    assert_defmt_format::<uf_msp::MspSetOsdGeneralConfig>();
+    assert_defmt_format::<uf_msp::MspSetOsdGeneralTail>();
     assert_defmt_format::<uf_msp::MspSetVtxConfig>();
+    assert_defmt_format::<uf_msp::MspSetVtxTail>();
     assert_defmt_format::<uf_msp::MspVtxConfig>();
     assert_defmt_format::<uf_msp::MspBackpackSetHeadTracking>();
     assert_defmt_format::<uf_msp::MspBackpackSetPtr>();

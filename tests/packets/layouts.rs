@@ -228,6 +228,22 @@ fn board_info_decodes_legacy_and_modern_prefixes() {
         MspBoardInfo::from_bytes(b"ABCD\x34\x12\x00\x00\x04AB"),
         Err(MspDecodeError::PayloadTooShort { .. })
     ));
+
+    // Tiered constructors roundtrip all valid prefixes and reject overlong target names.
+    let legacy = MspBoardInfo::new(*b"ABCD", 0x1234);
+    let with_type = legacy.clone().with_board_type(2);
+    let with_caps = legacy.clone().with_target_capabilities(2, 1);
+    let with_name = legacy.clone().with_target_name(2, 1, "STM32F7X").unwrap();
+    assert_packets_roundtrip!(&[
+        (legacy.clone(), *b"ABCD\x34\x12"),
+        (with_type, *b"ABCD\x34\x12\x02"),
+        (with_caps, *b"ABCD\x34\x12\x02\x01"),
+        (with_name, *b"ABCD\x34\x12\x02\x01\x08STM32F7X"),
+    ]);
+    assert_eq!(
+        legacy.with_target_name(2, 1, &"X".repeat(41)),
+        Err(uf_msp::CapacityError::new(40, 41))
+    );
 }
 
 #[test]
@@ -409,7 +425,7 @@ fn passthrough_handshake_and_payload_lengths() {
 #[test]
 fn vtx_packets_roundtrip_and_preserve_layouts() {
     use uf_msp::MspSetVtxConfig;
-    use uf_msp::MspSetVtxPower;
+    use uf_msp::MspSetVtxTail;
     use uf_msp::MspVtxConfig;
     use uf_msp::commands::MSP_SET_VTX_CONFIG;
     use uf_msp::commands::MSP_VTX_CONFIG;
@@ -442,10 +458,9 @@ fn vtx_packets_roundtrip_and_preserve_layouts() {
             .collect::<Vec<_>>(),
         [Ok(MspSetVtxConfig {
             frequency_or_channel: 32,
-            power: Some(MspSetVtxPower {
+            tail: Some(MspSetVtxTail::Power {
                 power: 3,
                 pit_mode: 255,
-                disarm: None,
             }),
         })]
     );

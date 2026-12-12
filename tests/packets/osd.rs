@@ -10,12 +10,14 @@ use uf_msp::MspEncodeError;
 use uf_msp::MspFrame;
 use uf_msp::MspOsdCanvas;
 use uf_msp::MspOsdConfig;
+use uf_msp::MspOsdConfigTail;
 use uf_msp::MspParser;
 use uf_msp::MspPayload;
 use uf_msp::MspRequest;
 use uf_msp::MspSetOsdCanvas;
 use uf_msp::MspSetOsdConfig;
 use uf_msp::MspSetOsdGeneralConfig;
+use uf_msp::MspSetOsdGeneralTail;
 use uf_msp::MspVersion;
 use uf_msp::commands::MSP_ATTITUDE;
 use uf_msp::commands::MSP_DISPLAYPORT;
@@ -60,12 +62,17 @@ fn osd_config_replies_match_betaflight_layouts() {
         profile_count: 3,
         profile_index: 2,
         stick_overlay_mode: 4,
-        camera_frame: Some([24, 11]),
-        link_quality_alarm: Some(70),
-        rssi_dbm_alarm: Some(-100),
+        tail: Some(MspOsdConfigTail::RssiDbmAlarm {
+            camera_frame: [24, 11],
+            link_quality_alarm: 70,
+            rssi_dbm_alarm: -100,
+        }),
     });
     let current = config.clone();
-    config.extended.as_mut().unwrap().rssi_dbm_alarm = None;
+    config.extended.as_mut().unwrap().tail = Some(MspOsdConfigTail::LinkQualityAlarm {
+        camera_frame: [24, 11],
+        link_quality_alarm: 70,
+    });
     let legacy = config;
 
     let (_, partial_alarm) = response.split_last().unwrap();
@@ -85,7 +92,8 @@ fn osd_config_replies_match_betaflight_layouts() {
         ] {
             let bytes = wire(version, b'>', MSP_OSD_CONFIG, payload);
             let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
-            assert_eq!(MspOsdConfig::try_from(frame).as_ref(), Ok(config));
+            let decoded = MspOsdConfig::decode_frame(frame).unwrap();
+            assert_eq!(decoded.as_ref(), Ok(config));
             let mut encoded = [0; 64];
             assert_eq!(
                 write_packet_to_buffer(
@@ -110,13 +118,17 @@ fn osd_config_requests_and_ack_match_betaflight_layouts() {
         rssi_alarm: 20,
         capacity_alarm: 0x1234,
         altitude_alarm: 0x5678,
-        enabled_warnings_low: Some(0x1234),
-        enabled_warnings: Some(0x5678_1234),
-        profile_index: Some(2),
-        stick_overlay_mode: Some(4),
-        camera_frame: Some([24, 11]),
-        link_quality_alarm: Some(70),
-        rssi_dbm_alarm: Some(-100),
+        tail: Some(MspSetOsdGeneralTail::Full {
+            enabled_warnings_low: 0x1234,
+            enabled_warnings: 0x5678_1234,
+            profile_index: 2,
+            stick_overlay_mode: 4,
+            tail: Some(MspOsdConfigTail::RssiDbmAlarm {
+                camera_frame: [24, 11],
+                link_quality_alarm: 70,
+                rssi_dbm_alarm: -100,
+            }),
+        }),
     };
     let request = [
         0xff, 3, 1, 20, 0x34, 0x12, 0, 0, 0x78, 0x56, // general settings
@@ -128,7 +140,16 @@ fn osd_config_requests_and_ack_match_betaflight_layouts() {
     assert_eq!(
         MspSetOsdConfig::try_from(partial_alarm),
         Ok(MspSetOsdConfig::General(MspSetOsdGeneralConfig {
-            rssi_dbm_alarm: None,
+            tail: Some(MspSetOsdGeneralTail::Full {
+                enabled_warnings_low: 0x1234,
+                enabled_warnings: 0x5678_1234,
+                profile_index: 2,
+                stick_overlay_mode: 4,
+                tail: Some(MspOsdConfigTail::LinkQualityAlarm {
+                    camera_frame: [24, 11],
+                    link_quality_alarm: 70,
+                }),
+            }),
             ..general
         }))
     );
@@ -138,15 +159,44 @@ fn osd_config_requests_and_ack_match_betaflight_layouts() {
         (MspSetOsdConfig::General(general), request),
         (
             MspSetOsdConfig::General(MspSetOsdGeneralConfig {
-                enabled_warnings_low: Some(0x1234),
+                tail: Some(MspSetOsdGeneralTail::Warnings16 {
+                    enabled_warnings_low: 0x1234,
+                }),
                 video_system: 3,
                 units: 1,
                 rssi_alarm: 20,
                 capacity_alarm: 0x1234,
                 altitude_alarm: 0x5678,
-                ..MspSetOsdGeneralConfig::default()
             }),
             request[..12],
+        ),
+        (
+            MspSetOsdConfig::General(MspSetOsdGeneralConfig {
+                tail: Some(MspSetOsdGeneralTail::Profile { profile_index: 2 }),
+                video_system: 3,
+                units: 1,
+                rssi_alarm: 20,
+                capacity_alarm: 0x1234,
+                altitude_alarm: 0x5678,
+            }),
+            [0xff, 3, 1, 20, 0x34, 0x12, 0, 0, 0x78, 0x56, 2],
+        ),
+        (
+            MspSetOsdConfig::General(MspSetOsdGeneralConfig {
+                tail: Some(MspSetOsdGeneralTail::Warnings16Profile {
+                    enabled_warnings_low: 0x1234,
+                    profile_index: 2,
+                    stick_overlay_mode: Some(4),
+                }),
+                video_system: 3,
+                units: 1,
+                rssi_alarm: 20,
+                capacity_alarm: 0x1234,
+                altitude_alarm: 0x5678,
+            }),
+            [
+                0xff, 3, 1, 20, 0x34, 0x12, 0, 0, 0x78, 0x56, 0x34, 0x12, 2, 4
+            ],
         ),
         (
             MspSetOsdConfig::Timer {
@@ -234,8 +284,8 @@ fn osd_config_decodes_fragmented_jumbo_frames() {
         let mut telemetry_requests = 0;
         for mut chunk in stream.chunks(13) {
             while let Some(frame) = parser.next(&mut chunk) {
-                if frame.command_id() == MSP_OSD_CONFIG {
-                    let decoded = MspOsdConfig::try_from(frame).unwrap();
+                if let Some(result) = MspOsdConfig::decode_frame(frame) {
+                    let decoded = result.unwrap();
                     assert_eq!(decoded, config);
                     let mut encoded = [0; 512];
                     assert_eq!(
@@ -266,31 +316,19 @@ fn osd_config_decodes_fragmented_jumbo_frames() {
 #[test]
 fn osd_config_rejects_truncated_and_unrepresentable_settings() {
     for (direction, command_id, expected) in [
-        (
-            b'<',
-            MSP_OSD_CONFIG,
-            MspDecodeError::UnsupportedCommand {
-                command_id: MSP_OSD_CONFIG,
-            },
-        ),
-        (
-            b'>',
-            MSP_ATTITUDE,
-            MspDecodeError::UnsupportedCommand {
-                command_id: MSP_ATTITUDE,
-            },
-        ),
+        (b'<', MSP_OSD_CONFIG, None),
+        (b'>', MSP_ATTITUDE, None),
         (
             b'!',
             MSP_OSD_CONFIG,
-            MspDecodeError::RemoteError {
+            Some(Err(MspDecodeError::RemoteError {
                 command_id: MSP_OSD_CONFIG,
-            },
+            })),
         ),
     ] {
         let bytes = wire(MspVersion::V1, direction, command_id, &[]);
         let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
-        assert_eq!(MspOsdConfig::try_from(frame), Err(expected));
+        assert_eq!(MspOsdConfig::decode_frame(frame), expected);
     }
 
     let mut response = [0; 14];
@@ -305,21 +343,6 @@ fn osd_config_rejects_truncated_and_unrepresentable_settings() {
             Err(MspDecodeError::PayloadTooShort { command_id: 85, .. })
         ));
     }
-    let mut buffer = [0; 32];
-    let bad_general = MspSetOsdConfig::General(MspSetOsdGeneralConfig {
-        enabled_warnings: Some(0x1234_5678),
-        ..MspSetOsdGeneralConfig::default()
-    });
-    assert_eq!(
-        bad_general.to_bytes(&mut buffer),
-        Err(MspEncodeError::InvalidPayload { command_id: 85 })
-    );
-    // Validation runs before buffer-size checks, even with a zero-length buffer.
-    assert_eq!(
-        bad_general.to_bytes(&mut []),
-        Err(MspEncodeError::InvalidPayload { command_id: 85 })
-    );
-
     // Reserved item addresses (0xfe timer, 0xff general) are rejected on encode.
     for reserved in [0xfe, 0xff] {
         let bad_item = MspSetOsdConfig::Item {

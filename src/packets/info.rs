@@ -122,6 +122,35 @@ impl MspPayload for MspFcVersion {
     }
 }
 
+const MAX_BOARD_TARGET_NAME_LEN: usize = 40;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+enum BoardInfoTail {
+    BoardType {
+        board_type: u8,
+    },
+    TargetCapabilities {
+        board_type: u8,
+        target_capabilities: u8,
+    },
+    TargetName {
+        board_type: u8,
+        target_capabilities: u8,
+        target_name: heapless::String<MAX_BOARD_TARGET_NAME_LEN, u8>,
+    },
+}
+
+impl BoardInfoTail {
+    fn encoded_size(&self) -> usize {
+        match self {
+            Self::BoardType { .. } => 1,
+            Self::TargetCapabilities { .. } => 2,
+            Self::TargetName { target_name, .. } => 3usize.saturating_add(target_name.len()),
+        }
+    }
+}
+
 /// Board identity prefix of a Betaflight MSP_BOARD_INFO response.
 ///
 /// Older firmware can omit the board type, capabilities, and target name.
@@ -132,25 +161,98 @@ impl MspPayload for MspFcVersion {
 pub struct MspBoardInfo {
     pub identifier: [u8; 4],
     pub hardware_revision: u16,
-    board_type: Option<u8>,
-    target_capabilities: Option<u8>,
-    target_name: Option<heapless::String<40, u8>>,
+    tail: Option<BoardInfoTail>,
 }
 
 impl MspBoardInfo {
+    /// Creates a board info response with only the 6-byte legacy prefix.
+    #[must_use]
+    pub const fn new(identifier: [u8; 4], hardware_revision: u16) -> Self {
+        Self {
+            identifier,
+            hardware_revision,
+            tail: None,
+        }
+    }
+
+    /// Sets the board type, clearing any capabilities or target name.
+    #[must_use]
+    pub fn with_board_type(mut self, board_type: u8) -> Self {
+        self.tail = Some(BoardInfoTail::BoardType { board_type });
+        self
+    }
+
+    /// Sets the board type and target capabilities, clearing any target name.
+    #[must_use]
+    pub fn with_target_capabilities(mut self, board_type: u8, target_capabilities: u8) -> Self {
+        self.tail = Some(BoardInfoTail::TargetCapabilities {
+            board_type,
+            target_capabilities,
+        });
+        self
+    }
+
+    /// Sets the board type, target capabilities, and target name.
+    ///
+    /// # Errors
+    ///
+    /// Returns a capacity error if `target_name` exceeds 40 bytes.
+    pub fn with_target_name(
+        mut self,
+        board_type: u8,
+        target_capabilities: u8,
+        target_name: &str,
+    ) -> Result<Self, CapacityError> {
+        let mut stored = heapless::String::new();
+        stored.push_str(target_name).map_err(|_capacity_error| {
+            CapacityError::new(MAX_BOARD_TARGET_NAME_LEN, target_name.len())
+        })?;
+        self.tail = Some(BoardInfoTail::TargetName {
+            board_type,
+            target_capabilities,
+            target_name: stored,
+        });
+        Ok(self)
+    }
+
     #[must_use]
     pub const fn board_type(&self) -> Option<u8> {
-        self.board_type
+        match &self.tail {
+            None => None,
+            Some(
+                BoardInfoTail::BoardType { board_type }
+                | BoardInfoTail::TargetCapabilities { board_type, .. }
+                | BoardInfoTail::TargetName { board_type, .. },
+            ) => Some(*board_type),
+        }
     }
 
     #[must_use]
     pub const fn target_capabilities(&self) -> Option<u8> {
-        self.target_capabilities
+        match &self.tail {
+            None | Some(BoardInfoTail::BoardType { .. }) => None,
+            Some(
+                BoardInfoTail::TargetCapabilities {
+                    target_capabilities,
+                    ..
+                }
+                | BoardInfoTail::TargetName {
+                    target_capabilities,
+                    ..
+                },
+            ) => Some(*target_capabilities),
+        }
     }
 
     #[must_use]
     pub fn target_name(&self) -> Option<&str> {
-        self.target_name.as_ref().map(heapless::String::as_str)
+        match &self.tail {
+            Some(BoardInfoTail::TargetName { target_name, .. }) => Some(target_name.as_str()),
+            None
+            | Some(BoardInfoTail::BoardType { .. } | BoardInfoTail::TargetCapabilities { .. }) => {
+                None
+            }
+        }
     }
 }
 
@@ -160,23 +262,40 @@ impl MspPayload for MspBoardInfo {
 
     fn payload_size(&self) -> usize {
         Self::MIN_PAYLOAD_SIZE
-            .saturating_add(usize::from(self.board_type.is_some()))
-            .saturating_add(usize::from(self.target_capabilities.is_some()))
-            .saturating_add(
-                self.target_name()
-                    .map_or(0, |name| name.len().saturating_add(1)),
-            )
+            .saturating_add(self.tail.as_ref().map_or(0, BoardInfoTail::encoded_size))
     }
 
     fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
         let mut reader =
             PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
+        let identifier = reader.read_array::<4>()?;
+        let hardware_revision = reader.read_u16()?;
+        let tail = if reader.remaining_len() == 0 {
+            None
+        } else {
+            let board_type = reader.read_u8()?;
+            if reader.remaining_len() == 0 {
+                Some(BoardInfoTail::BoardType { board_type })
+            } else {
+                let target_capabilities = reader.read_u8()?;
+                if reader.remaining_len() == 0 {
+                    Some(BoardInfoTail::TargetCapabilities {
+                        board_type,
+                        target_capabilities,
+                    })
+                } else {
+                    Some(BoardInfoTail::TargetName {
+                        board_type,
+                        target_capabilities,
+                        target_name: reader.read_len_prefixed_string()?,
+                    })
+                }
+            }
+        };
         Ok(Self {
-            identifier: reader.read_array::<4>()?,
-            hardware_revision: reader.read_u16()?,
-            board_type: reader.read_if_remaining(1, PayloadReader::read_u8)?,
-            target_capabilities: reader.read_if_remaining(1, PayloadReader::read_u8)?,
-            target_name: reader.read_if_remaining(1, PayloadReader::read_len_prefixed_string)?,
+            identifier,
+            hardware_revision,
+            tail,
         })
     }
 
@@ -184,14 +303,27 @@ impl MspPayload for MspBoardInfo {
         let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
         writer.write_bytes(&self.identifier)?;
         writer.write_u16(self.hardware_revision)?;
-        if let Some(board_type) = self.board_type {
-            writer.write_u8(board_type)?;
-        }
-        if let Some(capabilities) = self.target_capabilities {
-            writer.write_u8(capabilities)?;
-        }
-        if let Some(name) = self.target_name() {
-            writer.write_len_prefixed_str(name)?;
+        match &self.tail {
+            None => {}
+            Some(BoardInfoTail::BoardType { board_type }) => {
+                writer.write_u8(*board_type)?;
+            }
+            Some(BoardInfoTail::TargetCapabilities {
+                board_type,
+                target_capabilities,
+            }) => {
+                writer.write_u8(*board_type)?;
+                writer.write_u8(*target_capabilities)?;
+            }
+            Some(BoardInfoTail::TargetName {
+                board_type,
+                target_capabilities,
+                target_name,
+            }) => {
+                writer.write_u8(*board_type)?;
+                writer.write_u8(*target_capabilities)?;
+                writer.write_len_prefixed_str(target_name.as_str())?;
+            }
         }
         Ok(writer.written())
     }
