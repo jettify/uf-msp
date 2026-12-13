@@ -44,6 +44,7 @@ pub struct MspVtxConfigExtension {
 /// Betaflight-format `MSP_VTX_CONFIG` reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_VTX_CONFIG")]
 pub struct MspVtxConfig {
     pub device_type: u8,
     pub band: u8,
@@ -110,6 +111,7 @@ impl MspPayload for MspVtxConfig {
 /// `MSP_SET_VTX_CONFIG` request, including the short forms used by ExpressLRS Backpack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_SET_VTX_CONFIG")]
 pub struct MspSetVtxConfig {
     /// Encoded band/channel index or a frequency in MHz, as interpreted by the receiver.
     pub frequency_or_channel: u16,

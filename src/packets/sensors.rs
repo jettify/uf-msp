@@ -11,6 +11,7 @@ use crate::commands::MSP2_SENSOR_RANGEFINDER_LIDARMT;
 /// MSPv2 rangefinder sample sent by a sensor to a flight controller (`0x1F01`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP2_SENSOR_RANGEFINDER_LIDARMT")]
 pub struct MspSensorRangefinder {
     /// Measurement quality on the wire, from 0 to 255.
     pub quality: u8,
@@ -43,6 +44,7 @@ impl MspPayload for MspSensorRangefinder {
 /// MSPv2 optical-flow sample sent by a sensor to a flight controller (`0x1F02`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP2_SENSOR_OPTICALFLOW_MT")]
 pub struct MspSensorOpticalFlow {
     /// Measurement quality on the wire, from 0 to 255.
     pub quality: u8,
@@ -79,6 +81,7 @@ impl MspPayload for MspSensorOpticalFlow {
 /// MSPv2 GPS sample sent by a sensor to a flight controller (`0x1F03`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP2_SENSOR_GPS")]
 pub struct MspSensorGps {
     /// Sensor instance number.
     pub instance: u8,

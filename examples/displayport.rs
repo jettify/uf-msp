@@ -1,8 +1,8 @@
 use uf_msp::MspDirection;
-use uf_msp::MspDisplayPort;
-use uf_msp::MspDisplayPortWriteString;
 use uf_msp::MspParser;
 use uf_msp::MspVersion;
+use uf_msp::packets::MspDisplayPort;
+use uf_msp::packets::MspDisplayPortWriteString;
 use uf_msp::write_packet_to_buffer;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

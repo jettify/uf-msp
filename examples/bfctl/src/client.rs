@@ -7,14 +7,14 @@ use std::io::{self};
 use std::time::Duration;
 use std::time::Instant;
 
-use uf_msp::MspApiVersion;
 use uf_msp::MspDecode;
 use uf_msp::MspDecodeError;
 use uf_msp::MspDirection;
-use uf_msp::MspFcVariant;
 use uf_msp::MspParser;
 use uf_msp::MspPayload;
 use uf_msp::MspVersion;
+use uf_msp::packets::MspApiVersion;
+use uf_msp::packets::MspFcVariant;
 use uf_msp::write_request_to_buffer;
 
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;

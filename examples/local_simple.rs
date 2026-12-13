@@ -1,5 +1,5 @@
-use uf_msp::MspApiVersion;
 use uf_msp::MspParser;
+use uf_msp::packets::MspApiVersion;
 
 fn main() {
     // MSP v1 response to MSP_API_VERSION with payload [0, 1, 49].

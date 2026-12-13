@@ -14,11 +14,11 @@ use egui_plot::Line;
 use egui_plot::Plot;
 use egui_plot::PlotBounds;
 use egui_plot::PlotPoints;
-use uf_msp::MspAttitude;
 use uf_msp::MspDecode;
 use uf_msp::MspParser;
 use uf_msp::MspVersion;
 use uf_msp::commands::MSP_ATTITUDE;
+use uf_msp::packets::MspAttitude;
 use uf_msp::write_request_to_buffer;
 
 const WINDOW_SECONDS: f64 = 10.0;

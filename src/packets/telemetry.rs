@@ -12,6 +12,7 @@ use crate::commands::MSP_RAW_IMU;
 /// Attitude in the integer units transmitted by `MSP_ATTITUDE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_ATTITUDE")]
 pub struct MspAttitude {
     pub roll_decidegrees: i16,
     pub pitch_decidegrees: i16,
@@ -47,6 +48,7 @@ impl MspPayload for MspAttitude {
 /// flight controller firmware; no universal physical-unit conversion is applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_RAW_IMU")]
 pub struct MspRawImu {
     pub acc: [i16; 3],
     pub gyro: [i16; 3],
@@ -87,6 +89,7 @@ impl MspPayload for MspRawImu {
 /// Use [`MspAltitudeWithBarometer`] to read the barometer field on senders that include it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_ALTITUDE")]
 pub struct MspAltitude {
     pub altitude_cm: i32,
     pub vario_cm_s: i16,
@@ -118,6 +121,7 @@ impl MspPayload for MspAltitude {
 /// Use `MspAltitude` for the common six-byte prefix across firmware families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_ALTITUDE")]
 pub struct MspAltitudeWithBarometer {
     /// Estimated altitude in centimeters. The reference depends on the firmware.
     pub altitude_cm: i32,
@@ -155,6 +159,7 @@ impl MspPayload for MspAltitudeWithBarometer {
 /// For PX4's GPS altitude and course units, select [`MspPx4RawGps`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_RAW_GPS")]
 pub struct MspRawGps {
     /// Firmware-specific fix byte. Betaflight uses zero for no fix and nonzero for a fix.
     pub fix: u8,
@@ -256,6 +261,7 @@ impl MspPayload for MspRawGps {
 /// used by other firmware with different altitude and course units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_RAW_GPS")]
 pub struct MspPx4RawGps {
     /// PX4 fix code: 0 for no fix, 1 for 2D, 2 for 3D.
     pub fix: u8,
@@ -307,6 +313,7 @@ impl MspPayload for MspPx4RawGps {
 /// Distance, direction, and GPS update byte from `MSP_COMP_GPS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_COMP_GPS")]
 pub struct MspCompGps {
     pub distance_to_home_m: u16,
     pub direction_to_home_degrees: i16,

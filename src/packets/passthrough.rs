@@ -9,6 +9,7 @@ use crate::commands::MSP_SET_PASSTHROUGH;
 /// Request payload for `MSP_SET_PASSTHROUGH` (`0xF5`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_SET_PASSTHROUGH")]
 pub enum MspSetPassthroughRequest {
     /// Select BLHeli 4-way ESC passthrough using the legacy empty payload.
     EscFourWay,
@@ -58,6 +59,7 @@ impl MspPayload for MspSetPassthroughRequest {
 /// Response payload for `MSP_SET_PASSTHROUGH` (`0xF5`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_SET_PASSTHROUGH")]
 pub struct MspSetPassthroughResponse {
     /// Number of available outputs for BLHeli 4-way. Other modes may use it as a success flag.
     pub value: u8,

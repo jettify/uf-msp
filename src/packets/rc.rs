@@ -47,6 +47,7 @@ pub(super) fn encode_channels(
 /// `MSP_RC` response payload (`0x69`): variable array of up to 18 RC channel pulse widths in microseconds.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_RC")]
 pub struct MspRc {
     channels: Channels,
 }
@@ -90,6 +91,7 @@ impl MspPayload for MspRc {
 /// Betaflight MSP_RX_MAP response payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_RX_MAP")]
 pub struct MspRxMap {
     /// Zero-based receiver input indexes in logical roll, pitch, yaw, throttle, AUX1–4 order.
     pub input_indexes: [u8; 8],
@@ -117,6 +119,7 @@ impl MspPayload for MspRxMap {
 /// `MSP_SET_RAW_RC` setter request payload (`0xC8`): variable array of up to 18 RC channel pulse widths.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_SET_RAW_RC")]
 pub struct MspSetRawRc {
     channels: Channels,
 }

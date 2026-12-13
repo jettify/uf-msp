@@ -30,6 +30,7 @@ const EXTENDED_SIZE: usize = 8;
 /// or select replies from a stream with [`crate::MspParser::decode_matching`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_OSD_CONFIG")]
 pub struct MspOsdConfig {
     pub flags: u8,
     pub video_system: u8,
@@ -362,6 +363,7 @@ impl MspPayload for MspOsdConfig {
 /// A setter request for `MSP_SET_OSD_CONFIG`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_SET_OSD_CONFIG")]
 pub enum MspSetOsdConfig {
     General(MspSetOsdGeneralConfig),
     Timer {

@@ -15,15 +15,15 @@ use client::Client;
 use client::Result;
 use serialport::SerialPortType;
 use serialport::UsbPortInfo;
-use uf_msp::MspApiVersion;
-use uf_msp::MspAttitude;
-use uf_msp::MspBatteryState;
-use uf_msp::MspBoardInfo;
-use uf_msp::MspFcVersion;
-use uf_msp::MspName;
-use uf_msp::MspRc;
-use uf_msp::MspRxMap;
-use uf_msp::MspStatus;
+use uf_msp::packets::MspApiVersion;
+use uf_msp::packets::MspAttitude;
+use uf_msp::packets::MspBatteryState;
+use uf_msp::packets::MspBoardInfo;
+use uf_msp::packets::MspFcVersion;
+use uf_msp::packets::MspName;
+use uf_msp::packets::MspRc;
+use uf_msp::packets::MspRxMap;
+use uf_msp::packets::MspStatus;
 
 #[derive(Parser)]
 #[command(version, about = "Read-only Betaflight bench diagnostics over MSP")]
@@ -344,7 +344,7 @@ fn show_rc(
     if let Some(order) = client.optional::<MspRxMap>()?.and_then(input_order) {
         writeln!(out, "Receiver input order  {order}")?;
     }
-    let mut ranges = [(u16::MAX, 0_u16); uf_msp::MAX_RC_CHANNELS];
+    let mut ranges = [(u16::MAX, 0_u16); uf_msp::packets::MAX_RC_CHANNELS];
     let sep = if watch && !terminal { " | " } else { "\n" };
 
     show_samples(out, watch, terminal, || {
