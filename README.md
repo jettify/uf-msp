@@ -25,8 +25,8 @@ Use `decode_matching::<MspApiVersion>()` to select API version replies from a
 byte slice. Run this example with `cargo run --example simple`.
 
 ```rust
-use uf_msp::MspApiVersion;
 use uf_msp::MspParser;
+use uf_msp::packets::MspApiVersion;
 
 fn main() {
     // MSP v1 response to MSP_API_VERSION with payload [0, 1, 49].
@@ -51,9 +51,9 @@ The iterator skips unrelated frames and yields decode errors for matching
 frames.
 
 ```rust
-use uf_msp::MspAttitude;
 use uf_msp::MspParser;
-use uf_msp::MspRc;
+use uf_msp::packets::MspAttitude;
+use uf_msp::packets::MspRc;
 
 uf_msp::msp_packet_enum! {
     #[derive(Debug)]

@@ -1,18 +1,18 @@
-use uf_msp::MspAck;
 use uf_msp::MspDecode;
 use uf_msp::MspDecodeError;
 use uf_msp::MspDirection;
 use uf_msp::MspEncodeError;
-use uf_msp::MspFcVariant;
 use uf_msp::MspFrame;
-use uf_msp::MspName;
 use uf_msp::MspParser;
 use uf_msp::MspPayload;
-use uf_msp::MspRc;
-use uf_msp::MspRequest;
-use uf_msp::MspSetName;
-use uf_msp::MspSetRawRc;
 use uf_msp::MspVersion;
+use uf_msp::packets::MspAck;
+use uf_msp::packets::MspFcVariant;
+use uf_msp::packets::MspName;
+use uf_msp::packets::MspRc;
+use uf_msp::packets::MspRequest;
+use uf_msp::packets::MspSetName;
+use uf_msp::packets::MspSetRawRc;
 use uf_msp::write_packet_to_buffer;
 
 use super::support::VERSIONS;
@@ -22,10 +22,6 @@ use super::support::wire;
 
 #[test]
 fn archetype_packets_roundtrip_across_all_versions_and_directions() {
-    use uf_msp::MspApiVersion;
-    use uf_msp::MspFcVersion;
-    use uf_msp::MspRebootRequest;
-    use uf_msp::MspRebootResponse;
     use uf_msp::commands::MSP_ACC_CALIBRATION;
     use uf_msp::commands::MSP_API_VERSION;
     use uf_msp::commands::MSP_EEPROM_WRITE;
@@ -35,6 +31,10 @@ fn archetype_packets_roundtrip_across_all_versions_and_directions() {
     use uf_msp::commands::MSP_RC;
     use uf_msp::commands::MSP_SET_NAME;
     use uf_msp::commands::MSP_SET_RAW_RC;
+    use uf_msp::packets::MspApiVersion;
+    use uf_msp::packets::MspFcVersion;
+    use uf_msp::packets::MspRebootRequest;
+    use uf_msp::packets::MspRebootResponse;
 
     assert_packets_roundtrip!(&[
         // 1. Out Fixed & Optional Trailing Telemetry
@@ -111,13 +111,13 @@ fn archetype_packets_roundtrip_across_all_versions_and_directions() {
 
 #[test]
 fn device_and_battery_profile_packets_roundtrip_on_supported_versions() {
-    use uf_msp::MspBatteryProfile;
-    use uf_msp::MspBatteryProfileRequest;
-    use uf_msp::MspFeatureConfig;
-    use uf_msp::MspUid;
     use uf_msp::commands::MSP_FEATURE_CONFIG;
     use uf_msp::commands::MSP_UID;
     use uf_msp::commands::MSP2_BATTERY_PROFILE;
+    use uf_msp::packets::MspBatteryProfile;
+    use uf_msp::packets::MspBatteryProfileRequest;
+    use uf_msp::packets::MspFeatureConfig;
+    use uf_msp::packets::MspUid;
 
     assert_packets_roundtrip!(
         &VERSIONS,
@@ -185,8 +185,8 @@ fn device_and_battery_profile_packets_roundtrip_on_supported_versions() {
 
 #[test]
 fn board_info_decodes_legacy_and_modern_prefixes() {
-    use uf_msp::MspBoardInfo;
     use uf_msp::commands::MSP_BOARD_INFO;
+    use uf_msp::packets::MspBoardInfo;
 
     let modern = b"ABCD\x34\x12\x02\x01\x08STM32F7X\x00\x00";
     for payload in [b"ABCD\x34\x12".as_slice(), modern.as_slice()] {
@@ -248,8 +248,8 @@ fn board_info_decodes_legacy_and_modern_prefixes() {
 
 #[test]
 fn rx_map_decodes_and_encodes_betaflight_input_indexes() {
-    use uf_msp::MspRxMap;
     use uf_msp::commands::MSP_RX_MAP;
+    use uf_msp::packets::MspRxMap;
 
     let input_indexes = [0, 1, 3, 2, 4, 5, 6, 7];
     assert_packets_roundtrip!(&[
@@ -265,10 +265,10 @@ fn rx_map_decodes_and_encodes_betaflight_input_indexes() {
 #[test]
 fn variable_payloads_accept_native_views_up_to_their_capacity() {
     use uf_msp::CapacityError;
-    use uf_msp::MAX_CRAFT_NAME_LEN;
-    use uf_msp::MAX_FLIGHT_MODE_EXT_BYTES;
-    use uf_msp::MAX_RC_CHANNELS;
-    use uf_msp::MspStatusExtended;
+    use uf_msp::packets::MAX_CRAFT_NAME_LEN;
+    use uf_msp::packets::MAX_FLIGHT_MODE_EXT_BYTES;
+    use uf_msp::packets::MAX_RC_CHANNELS;
+    use uf_msp::packets::MspStatusExtended;
 
     let name = "é".repeat(MAX_CRAFT_NAME_LEN / 2);
     let long_name = name.clone() + "x";
@@ -340,7 +340,7 @@ fn variable_payload_decoding_checks() {
         MspSetRawRc::try_from([0_u8; 38].as_slice()),
         Err(MspDecodeError::CapacityExceeded {
             command_id: MSP_SET_RAW_RC,
-            capacity: uf_msp::MAX_RC_CHANNELS,
+            capacity: uf_msp::packets::MAX_RC_CHANNELS,
             requested: 19,
         })
     );
@@ -349,7 +349,7 @@ fn variable_payload_decoding_checks() {
         MspName::try_from(b"0123456789abcdefX".as_slice()),
         Err(MspDecodeError::CapacityExceeded {
             command_id: MSP_NAME,
-            capacity: uf_msp::MAX_CRAFT_NAME_LEN,
+            capacity: uf_msp::packets::MAX_CRAFT_NAME_LEN,
             requested: 17,
         })
     );
@@ -363,9 +363,9 @@ fn variable_payload_decoding_checks() {
 
 #[test]
 fn passthrough_handshake_and_payload_lengths() {
-    use uf_msp::MspSetPassthroughRequest;
-    use uf_msp::MspSetPassthroughResponse;
     use uf_msp::commands::MSP_SET_PASSTHROUGH;
+    use uf_msp::packets::MspSetPassthroughRequest;
+    use uf_msp::packets::MspSetPassthroughResponse;
 
     assert_packets_roundtrip!(&[
         (MspSetPassthroughRequest::EscFourWay, []),
@@ -424,11 +424,11 @@ fn passthrough_handshake_and_payload_lengths() {
 
 #[test]
 fn vtx_packets_roundtrip_and_preserve_layouts() {
-    use uf_msp::MspSetVtxConfig;
-    use uf_msp::MspSetVtxTail;
-    use uf_msp::MspVtxConfig;
     use uf_msp::commands::MSP_SET_VTX_CONFIG;
     use uf_msp::commands::MSP_VTX_CONFIG;
+    use uf_msp::packets::MspSetVtxConfig;
+    use uf_msp::packets::MspSetVtxTail;
+    use uf_msp::packets::MspVtxConfig;
 
     let settings = [32, 0, 3, 255, 2, 0x84, 0x16, 5, 1, 0x95, 0x16, 5, 8, 4, 1];
     for size in [2, 4, 5, 7, 11, 15] {
@@ -490,10 +490,10 @@ fn vtx_packets_roundtrip_and_preserve_layouts() {
 
 #[test]
 fn backpack_packets_roundtrip_as_mspv2_requests() {
-    use uf_msp::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
-    use uf_msp::MspBackpackSetHeadTracking;
-    use uf_msp::MspBackpackSetPtr;
-    use uf_msp::MspBackpackSetRecordingState;
+    use uf_msp::packets::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
+    use uf_msp::packets::MspBackpackSetHeadTracking;
+    use uf_msp::packets::MspBackpackSetPtr;
+    use uf_msp::packets::MspBackpackSetRecordingState;
 
     assert_packets_roundtrip!(
         &[MspVersion::V2, MspVersion::V2OverV1],

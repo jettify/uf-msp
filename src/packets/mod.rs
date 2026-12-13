@@ -1,3 +1,13 @@
+//! Typed MSP payloads, borrowed views, and their supporting types.
+//!
+//! Search Rustdoc by the wire command name, for example `MSP_RC` for
+//! [`MspRc`] or `MSP_OSD_CONFIG` for [`MspOsdConfig`]. Command IDs are
+//! listed in [`crate::commands`].
+//!
+//! When firmware uses a different wire layout for the same command, select
+//! the matching type for that firmware. For example, use [`MspPx4Status`] for
+//! PX4's `MSP_STATUS` layout and [`MspStatus`] for the Betaflight layout.
+
 mod backpack;
 mod displayport;
 mod empty;
@@ -177,23 +187,6 @@ impl<const N: usize> MspParser<N> {
     }
 }
 
-pub mod __private {
-    /// Rejects repeated `(command ID, direction)` pairs in `msp_packet_enum!`.
-    pub const fn assert_unique_variants(mut variants: &[(u16, u8)]) {
-        while let Some((&(command, direction), remaining)) = variants.split_first() {
-            let mut others = remaining;
-            while let Some((&(other_command, other_direction), rest)) = others.split_first() {
-                assert!(
-                    command != other_command || direction != other_direction,
-                    "msp_packet_enum!: duplicate command and direction",
-                );
-                others = rest;
-            }
-            variants = remaining;
-        }
-    }
-}
-
 /// Defines an enum and implements [`MspDecode`] for its payload variants.
 ///
 /// Each variant wraps one [`MspPayload`]. Variants may share a command ID
@@ -204,8 +197,8 @@ pub mod __private {
 /// ```compile_fail
 /// uf_msp::msp_packet_enum! {
 ///     enum DuplicatePackets {
-///         First(uf_msp::MspAttitude),
-///         Second(uf_msp::MspAttitude),
+///         First(uf_msp::packets::MspAttitude),
+///         Second(uf_msp::packets::MspAttitude),
 ///     }
 /// }
 /// ```

@@ -1,5 +1,5 @@
-use uf_msp::MspOsdConfig;
 use uf_msp::MspParser;
+use uf_msp::packets::MspOsdConfig;
 
 fn main() {
     // MSP v1 OSD settings reply with two positions, three statistics, and two timers.

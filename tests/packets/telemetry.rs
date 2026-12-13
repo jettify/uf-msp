@@ -1,18 +1,18 @@
-use uf_msp::MspAltitude;
-use uf_msp::MspAnalog;
-use uf_msp::MspAttitude;
-use uf_msp::MspBatteryState;
 use uf_msp::MspDecode;
 use uf_msp::MspDecodeError;
 use uf_msp::MspEncodeError;
 use uf_msp::MspFrame;
 use uf_msp::MspParser;
 use uf_msp::MspPayload;
-use uf_msp::MspRawGps;
-use uf_msp::MspRawImu;
-use uf_msp::MspRequest;
 use uf_msp::MspVersion;
 use uf_msp::commands::MSP_ATTITUDE;
+use uf_msp::packets::MspAltitude;
+use uf_msp::packets::MspAnalog;
+use uf_msp::packets::MspAttitude;
+use uf_msp::packets::MspBatteryState;
+use uf_msp::packets::MspRawGps;
+use uf_msp::packets::MspRawImu;
+use uf_msp::packets::MspRequest;
 use uf_msp::write_packet_to_buffer;
 
 use super::support::VERSIONS;
@@ -64,10 +64,10 @@ fn telemetry_responses_and_requests_across_formats_and_every_split() {
 
 #[test]
 fn status_packets_roundtrip_across_all_versions_and_directions() {
-    use uf_msp::MspStatus;
-    use uf_msp::MspStatusExtended;
-    use uf_msp::MspStatusTail;
     use uf_msp::commands::MSP_STATUS;
+    use uf_msp::packets::MspStatus;
+    use uf_msp::packets::MspStatusExtended;
+    use uf_msp::packets::MspStatusTail;
 
     let status_legacy = MspStatus {
         cycle_time_us: 125,
@@ -144,9 +144,9 @@ fn status_packets_roundtrip_across_all_versions_and_directions() {
 
 #[test]
 fn mspv2_sensor_packets_roundtrip_and_check_payload_lengths() {
-    use uf_msp::MspSensorGps;
-    use uf_msp::MspSensorOpticalFlow;
-    use uf_msp::MspSensorRangefinder;
+    use uf_msp::packets::MspSensorGps;
+    use uf_msp::packets::MspSensorOpticalFlow;
+    use uf_msp::packets::MspSensorRangefinder;
 
     let gps = MspSensorGps {
         instance: 2,
@@ -218,13 +218,13 @@ fn mspv2_sensor_packets_roundtrip_and_check_payload_lengths() {
 
 #[test]
 fn gps_and_power_packets_roundtrip_with_legacy_and_extended_payloads() {
-    use uf_msp::MspCompGps;
-    use uf_msp::MspRawGpsDop;
-    use uf_msp::MspRawGpsExtended;
     use uf_msp::commands::MSP_ANALOG;
     use uf_msp::commands::MSP_BATTERY_STATE;
     use uf_msp::commands::MSP_COMP_GPS;
     use uf_msp::commands::MSP_RAW_GPS;
+    use uf_msp::packets::MspCompGps;
+    use uf_msp::packets::MspRawGpsDop;
+    use uf_msp::packets::MspRawGpsExtended;
 
     let legacy_gps = MspRawGps {
         fix: 2,
@@ -500,8 +500,8 @@ fn assert_short_v2_frame<P: MspPayload + PartialEq + core::fmt::Debug>(
 
 #[test]
 fn betaflight_build_info_decodes_legacy_and_option_ids() {
-    use uf_msp::MspBuildInfo;
     use uf_msp::commands::MSP_BUILD_INFO;
+    use uf_msp::packets::MspBuildInfo;
 
     let legacy = b"Dec  5 202612:34:56a1b2c3d";
     let modern = b"Dec  5 202612:34:56a1b2c3d\x34\x12\x78\x56";
@@ -524,10 +524,10 @@ fn betaflight_build_info_decodes_legacy_and_option_ids() {
 
 #[test]
 fn betaflight_status_ex_decodes_profile_bytes_and_status_tail() {
-    use uf_msp::MspStatus;
-    use uf_msp::MspStatusEx;
-    use uf_msp::MspStatusTail;
     use uf_msp::commands::MSP_STATUS_EX;
+    use uf_msp::packets::MspStatus;
+    use uf_msp::packets::MspStatusEx;
+    use uf_msp::packets::MspStatusTail;
 
     // Betaflight 4.3+ status fields, followed by the API 1.48 profile tail.
     let bytes = b"\x7d\x00\x02\x00\x27\x00\x03\x00\x00\x00\x01\x17\x00\x03\x02\x01\xa0\x19\x02\x00\x00\x00\x01\xfe\xff\x06\x04\x02";
@@ -567,9 +567,9 @@ fn betaflight_status_ex_decodes_profile_bytes_and_status_tail() {
 #[test]
 fn betaflight_build_info_checks_minimum_and_option_capacity() {
     use uf_msp::CapacityError;
-    use uf_msp::MAX_BUILD_OPTIONS;
-    use uf_msp::MspBuildInfo;
     use uf_msp::commands::MSP_BUILD_INFO;
+    use uf_msp::packets::MAX_BUILD_OPTIONS;
+    use uf_msp::packets::MspBuildInfo;
 
     assert_eq!(
         MspBuildInfo::from_bytes(&[0; 25]),
@@ -609,9 +609,9 @@ fn betaflight_build_info_checks_minimum_and_option_capacity() {
 
 #[test]
 fn betaflight_status_ex_fills_missing_extended_fields() {
-    use uf_msp::MspStatus;
-    use uf_msp::MspStatusEx;
     use uf_msp::commands::MSP_STATUS_EX;
+    use uf_msp::packets::MspStatus;
+    use uf_msp::packets::MspStatusEx;
 
     let legacy = MspStatus {
         cycle_time_us: 125,
@@ -641,9 +641,9 @@ fn betaflight_status_ex_fills_missing_extended_fields() {
 
 #[test]
 fn motor_config_wire_layouts() {
-    use uf_msp::MspMotorConfig;
-    use uf_msp::MspMotorConfigExtended;
     use uf_msp::commands::MSP_MOTOR_CONFIG;
+    use uf_msp::packets::MspMotorConfig;
+    use uf_msp::packets::MspMotorConfigExtended;
 
     let wire = [0x1a, 0x04, 0xd0, 0x07, 0xe8, 0x03, 8, 14, 1, 0, 0x60, 0x09];
     let mut config = MspMotorConfig {
@@ -678,10 +678,10 @@ fn motor_config_wire_layouts() {
 
 #[test]
 fn motor_telemetry_owned_and_borrowed_wire_layouts() {
-    use uf_msp::MspMotorTelemetry;
-    use uf_msp::MspMotorTelemetryEntry;
-    use uf_msp::MspMotorTelemetryRef;
     use uf_msp::commands::MSP_MOTOR_TELEMETRY;
+    use uf_msp::packets::MspMotorTelemetry;
+    use uf_msp::packets::MspMotorTelemetryEntry;
+    use uf_msp::packets::MspMotorTelemetryRef;
 
     let record = [0x20, 0xa1, 0x07, 0, 0xd2, 0x04, 42, 15, 0, 7, 0, 0x34, 0x12];
     let entry = MspMotorTelemetryEntry {

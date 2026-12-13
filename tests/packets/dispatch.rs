@@ -1,11 +1,13 @@
-use uf_msp::MspAttitude;
 use uf_msp::MspDecode;
 use uf_msp::MspDecodeError;
 use uf_msp::MspParser;
-use uf_msp::MspRequest;
 use uf_msp::MspVersion;
 use uf_msp::commands::MSP_ALTITUDE;
 use uf_msp::commands::MSP_ATTITUDE;
+use uf_msp::packets::MspAttitude;
+use uf_msp::packets::MspRebootRequest;
+use uf_msp::packets::MspRebootResponse;
+use uf_msp::packets::MspRequest;
 
 use super::support::VERSIONS;
 use super::support::decode_chunks;
@@ -132,8 +134,8 @@ fn iterator_drains_buffered_frames_recovered_from_corrupt_envelope() {
 uf_msp::msp_packet_enum! {
     #[derive(Debug, PartialEq, Eq)]
     pub enum SelectedPacket {
-        RebootRequest(uf_msp::MspRebootRequest),
-        RebootResponse(uf_msp::MspRebootResponse),
+        RebootRequest(MspRebootRequest),
+        RebootResponse(MspRebootResponse),
         Attitude(MspAttitude),
     }
 }
@@ -155,7 +157,7 @@ fn decode_matching_dispatches_shared_commands_and_continues_after_errors() {
     .concat();
 
     let expected = [
-        Ok(SelectedPacket::RebootRequest(uf_msp::MspRebootRequest {
+        Ok(SelectedPacket::RebootRequest(MspRebootRequest {
             mode: Some(0),
         })),
         Err(MspDecodeError::PayloadTooShort {
@@ -166,7 +168,7 @@ fn decode_matching_dispatches_shared_commands_and_continues_after_errors() {
         Err(MspDecodeError::RemoteError {
             command_id: MSP_REBOOT,
         }),
-        Ok(SelectedPacket::RebootResponse(uf_msp::MspRebootResponse {
+        Ok(SelectedPacket::RebootResponse(MspRebootResponse {
             mode: 0,
             msc_ready: None,
         })),

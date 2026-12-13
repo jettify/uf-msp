@@ -1,12 +1,12 @@
-use uf_msp::MspAltitude;
-use uf_msp::MspAttitude;
 use uf_msp::MspDecodeError;
 use uf_msp::MspDirection;
 use uf_msp::MspEncodeError;
 use uf_msp::MspFrame;
 use uf_msp::MspPayload;
-use uf_msp::MspRawImu;
 use uf_msp::MspVersion;
+use uf_msp::packets::MspAltitude;
+use uf_msp::packets::MspAttitude;
+use uf_msp::packets::MspRawImu;
 use uf_msp::write_packet_to_buffer;
 
 use super::support::wire;
@@ -97,10 +97,10 @@ fn public_command_constants_match_wire_ids() {
 #[cfg(feature = "defmt")]
 #[test]
 fn public_types_implement_defmt_format() {
-    use uf_msp::MspAck;
     use uf_msp::MspParser;
-    use uf_msp::MspRequest;
     use uf_msp::commands::MSP_ATTITUDE;
+    use uf_msp::packets::MspAck;
+    use uf_msp::packets::MspRequest;
 
     fn assert_defmt_format<T: defmt::Format>() {}
 
@@ -112,51 +112,51 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<MspAttitude>();
     assert_defmt_format::<MspRawImu>();
     assert_defmt_format::<MspAltitude>();
-    assert_defmt_format::<uf_msp::MspDisplayPort>();
-    assert_defmt_format::<uf_msp::MspDisplayPortWriteString>();
-    assert_defmt_format::<uf_msp::MspDisplayPortWriteStringRef<'static>>();
-    assert_defmt_format::<uf_msp::MspSetOsdCanvas>();
-    assert_defmt_format::<uf_msp::MspOsdCanvas>();
-    assert_defmt_format::<uf_msp::MspAltitudeWithBarometer>();
-    assert_defmt_format::<uf_msp::MspPx4RawGps>();
-    assert_defmt_format::<uf_msp::MspPx4Status>();
+    assert_defmt_format::<uf_msp::packets::MspDisplayPort>();
+    assert_defmt_format::<uf_msp::packets::MspDisplayPortWriteString>();
+    assert_defmt_format::<uf_msp::packets::MspDisplayPortWriteStringRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspSetOsdCanvas>();
+    assert_defmt_format::<uf_msp::packets::MspOsdCanvas>();
+    assert_defmt_format::<uf_msp::packets::MspAltitudeWithBarometer>();
+    assert_defmt_format::<uf_msp::packets::MspPx4RawGps>();
+    assert_defmt_format::<uf_msp::packets::MspPx4Status>();
     assert_defmt_format::<MspRequest<MSP_ATTITUDE>>();
     assert_defmt_format::<MspAck<MSP_ATTITUDE>>();
     assert_defmt_format::<MspDecodeError>();
     assert_defmt_format::<MspEncodeError>();
     assert_defmt_format::<uf_msp::CapacityError>();
     assert_defmt_format::<uf_msp::MspError>();
-    assert_defmt_format::<uf_msp::MspApiVersion>();
-    assert_defmt_format::<uf_msp::MspBuildInfo>();
-    assert_defmt_format::<uf_msp::MspFcVariant>();
-    assert_defmt_format::<uf_msp::MspFcVersion>();
-    assert_defmt_format::<uf_msp::MspName>();
-    assert_defmt_format::<uf_msp::MspSetName>();
-    assert_defmt_format::<uf_msp::MspStatus>();
-    assert_defmt_format::<uf_msp::MspStatusEx>();
-    assert_defmt_format::<uf_msp::MspStatusExtended>();
-    assert_defmt_format::<uf_msp::MspStatusTail>();
-    assert_defmt_format::<uf_msp::MspRebootRequest>();
-    assert_defmt_format::<uf_msp::MspRebootResponse>();
-    assert_defmt_format::<uf_msp::MspSetPassthroughRequest>();
-    assert_defmt_format::<uf_msp::MspSetPassthroughResponse>();
-    assert_defmt_format::<uf_msp::MspSensorGps>();
-    assert_defmt_format::<uf_msp::MspSensorOpticalFlow>();
-    assert_defmt_format::<uf_msp::MspSensorRangefinder>();
-    assert_defmt_format::<uf_msp::MspOsdConfig>();
-    assert_defmt_format::<uf_msp::MspOsdConfigExtended>();
-    assert_defmt_format::<uf_msp::MspOsdConfigTail>();
-    assert_defmt_format::<uf_msp::MspSetOsdConfig>();
-    assert_defmt_format::<uf_msp::MspSetOsdGeneralConfig>();
-    assert_defmt_format::<uf_msp::MspSetOsdGeneralTail>();
-    assert_defmt_format::<uf_msp::MspSetVtxConfig>();
-    assert_defmt_format::<uf_msp::MspSetVtxTail>();
-    assert_defmt_format::<uf_msp::MspVtxConfig>();
-    assert_defmt_format::<uf_msp::MspBackpackSetHeadTracking>();
-    assert_defmt_format::<uf_msp::MspBackpackSetPtr>();
-    assert_defmt_format::<uf_msp::MspBackpackSetRecordingState>();
-    assert_defmt_format::<uf_msp::MspRc>();
-    assert_defmt_format::<uf_msp::MspSetRawRc>();
+    assert_defmt_format::<uf_msp::packets::MspApiVersion>();
+    assert_defmt_format::<uf_msp::packets::MspBuildInfo>();
+    assert_defmt_format::<uf_msp::packets::MspFcVariant>();
+    assert_defmt_format::<uf_msp::packets::MspFcVersion>();
+    assert_defmt_format::<uf_msp::packets::MspName>();
+    assert_defmt_format::<uf_msp::packets::MspSetName>();
+    assert_defmt_format::<uf_msp::packets::MspStatus>();
+    assert_defmt_format::<uf_msp::packets::MspStatusEx>();
+    assert_defmt_format::<uf_msp::packets::MspStatusExtended>();
+    assert_defmt_format::<uf_msp::packets::MspStatusTail>();
+    assert_defmt_format::<uf_msp::packets::MspRebootRequest>();
+    assert_defmt_format::<uf_msp::packets::MspRebootResponse>();
+    assert_defmt_format::<uf_msp::packets::MspSetPassthroughRequest>();
+    assert_defmt_format::<uf_msp::packets::MspSetPassthroughResponse>();
+    assert_defmt_format::<uf_msp::packets::MspSensorGps>();
+    assert_defmt_format::<uf_msp::packets::MspSensorOpticalFlow>();
+    assert_defmt_format::<uf_msp::packets::MspSensorRangefinder>();
+    assert_defmt_format::<uf_msp::packets::MspOsdConfig>();
+    assert_defmt_format::<uf_msp::packets::MspOsdConfigExtended>();
+    assert_defmt_format::<uf_msp::packets::MspOsdConfigTail>();
+    assert_defmt_format::<uf_msp::packets::MspSetOsdConfig>();
+    assert_defmt_format::<uf_msp::packets::MspSetOsdGeneralConfig>();
+    assert_defmt_format::<uf_msp::packets::MspSetOsdGeneralTail>();
+    assert_defmt_format::<uf_msp::packets::MspSetVtxConfig>();
+    assert_defmt_format::<uf_msp::packets::MspSetVtxTail>();
+    assert_defmt_format::<uf_msp::packets::MspVtxConfig>();
+    assert_defmt_format::<uf_msp::packets::MspBackpackSetHeadTracking>();
+    assert_defmt_format::<uf_msp::packets::MspBackpackSetPtr>();
+    assert_defmt_format::<uf_msp::packets::MspBackpackSetRecordingState>();
+    assert_defmt_format::<uf_msp::packets::MspRc>();
+    assert_defmt_format::<uf_msp::packets::MspSetRawRc>();
 }
 
 #[test]
@@ -257,8 +257,8 @@ fn error_accessors_predicates_and_unified_question_mark_ergonomics() {
     use uf_msp::CapacityError;
     use uf_msp::MspError;
     use uf_msp::MspFrameError;
-    use uf_msp::MspName;
     use uf_msp::commands::MSP_NAME;
+    use uf_msp::packets::MspName;
 
     // End-to-end helper using uf_msp::Result and `?` across CapacityError,
     // MspEncodeError, MspFrameError, and MspDecodeError without manual mapping.

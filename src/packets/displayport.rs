@@ -127,6 +127,7 @@ impl<'a> MspDisplayPortWriteStringRef<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[non_exhaustive]
+#[doc(alias = "MSP_DISPLAYPORT")]
 pub enum MspDisplayPort {
     /// Claims the display and keeps it active.
     Heartbeat,
@@ -238,6 +239,7 @@ impl MspPayload for MspDisplayPort {
 /// Canvas size advertised by a display device using `MSP_SET_OSD_CANVAS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_SET_OSD_CANVAS")]
 pub struct MspSetOsdCanvas {
     pub columns: u8,
     pub rows: u8,
@@ -267,6 +269,7 @@ impl MspPayload for MspSetOsdCanvas {
 /// Canvas size reported by a flight controller in an `MSP_OSD_CANVAS` response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_OSD_CANVAS")]
 pub struct MspOsdCanvas {
     pub columns: u8,
     pub rows: u8,

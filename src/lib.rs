@@ -6,7 +6,7 @@ mod codec;
 pub mod commands;
 mod constants;
 mod error;
-mod packets;
+pub mod packets;
 mod parser;
 
 pub use codec::MspDecode;
@@ -20,83 +20,26 @@ pub use error::MspEncodeError;
 pub use error::MspError;
 pub use error::MspFrameError;
 pub use error::Result;
-#[doc(hidden)]
-pub use packets::__private;
-pub use packets::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
-pub use packets::MAX_BUILD_OPTIONS;
-pub use packets::MAX_CRAFT_NAME_LEN;
-pub use packets::MAX_DISPLAYPORT_GLYPHS;
-pub use packets::MAX_FLIGHT_MODE_EXT_BYTES;
-pub use packets::MAX_MOTOR_TELEMETRY_ENTRIES;
-pub use packets::MAX_OSD_ITEMS;
-pub use packets::MAX_OSD_STATS;
-pub use packets::MAX_OSD_TIMERS;
-pub use packets::MAX_RC_CHANNELS;
-pub use packets::MspAck;
-pub use packets::MspAltitude;
-pub use packets::MspAltitudeWithBarometer;
-pub use packets::MspAnalog;
-pub use packets::MspApiVersion;
-pub use packets::MspAttitude;
-pub use packets::MspBackpackSetHeadTracking;
-pub use packets::MspBackpackSetPtr;
-pub use packets::MspBackpackSetRecordingState;
-pub use packets::MspBatteryProfile;
-pub use packets::MspBatteryProfileRequest;
-pub use packets::MspBatteryState;
-pub use packets::MspBoardInfo;
-pub use packets::MspBuildInfo;
-pub use packets::MspCompGps;
-pub use packets::MspDisplayPort;
-pub use packets::MspDisplayPortWriteString;
-pub use packets::MspDisplayPortWriteStringRef;
-pub use packets::MspFcVariant;
-pub use packets::MspFcVersion;
-pub use packets::MspFeatureConfig;
-pub use packets::MspMotorConfig;
-pub use packets::MspMotorConfigExtended;
-pub use packets::MspMotorTelemetry;
-pub use packets::MspMotorTelemetryEntry;
-pub use packets::MspMotorTelemetryRef;
-pub use packets::MspName;
-pub use packets::MspOsdCanvas;
-pub use packets::MspOsdConfig;
-pub use packets::MspOsdConfigExtended;
-pub use packets::MspOsdConfigTail;
-pub use packets::MspPx4RawGps;
-pub use packets::MspPx4Status;
-pub use packets::MspRawGps;
-pub use packets::MspRawGpsDop;
-pub use packets::MspRawGpsExtended;
-pub use packets::MspRawImu;
-pub use packets::MspRc;
-pub use packets::MspRebootRequest;
-pub use packets::MspRebootResponse;
-pub use packets::MspRequest;
-pub use packets::MspRxMap;
-pub use packets::MspSensorGps;
-pub use packets::MspSensorOpticalFlow;
-pub use packets::MspSensorRangefinder;
-pub use packets::MspSetName;
-pub use packets::MspSetOsdCanvas;
-pub use packets::MspSetOsdConfig;
-pub use packets::MspSetOsdGeneralConfig;
-pub use packets::MspSetOsdGeneralTail;
-pub use packets::MspSetPassthroughRequest;
-pub use packets::MspSetPassthroughResponse;
-pub use packets::MspSetRawRc;
-pub use packets::MspSetVtxConfig;
-pub use packets::MspSetVtxTail;
-pub use packets::MspStatus;
-pub use packets::MspStatusEx;
-pub use packets::MspStatusExtended;
-pub use packets::MspStatusTail;
-pub use packets::MspUid;
-pub use packets::MspVtxConfig;
-pub use packets::MspVtxConfigExtension;
-pub use packets::MspVtxTableDimensions;
 pub use parser::MspDirection;
 pub use parser::MspFrame;
 pub use parser::MspParser;
 pub use parser::MspVersion;
 pub use parser::crc8_dvbs2_slice;
+
+#[doc(hidden)]
+pub mod __private {
+    /// Rejects repeated `(command ID, direction)` pairs in `msp_packet_enum!`.
+    pub const fn assert_unique_variants(mut variants: &[(u16, u8)]) {
+        while let Some((&(command, direction), remaining)) = variants.split_first() {
+            let mut others = remaining;
+            while let Some((&(other_command, other_direction), rest)) = others.split_first() {
+                assert!(
+                    command != other_command || direction != other_direction,
+                    "msp_packet_enum!: duplicate command and direction",
+                );
+                others = rest;
+            }
+            variants = remaining;
+        }
+    }
+}

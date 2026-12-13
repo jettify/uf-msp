@@ -12,6 +12,7 @@ use crate::commands::MSP_MOTOR_TELEMETRY;
 /// Motor configuration reported by Betaflight and AM32 ESCSim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_MOTOR_CONFIG")]
 pub struct MspMotorConfig {
     /// Legacy minimum throttle. Newer Betaflight versions send zero here.
     pub min_throttle: u16,
@@ -108,6 +109,7 @@ const MOTOR_TELEMETRY_ENTRY_SIZE: usize = 13;
 /// Borrowed motor telemetry with support for the full wire motor count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_MOTOR_TELEMETRY")]
 pub struct MspMotorTelemetryRef<'a> {
     records: &'a [u8],
 }
@@ -172,6 +174,7 @@ pub const MAX_MOTOR_TELEMETRY_ENTRIES: usize = 8;
 /// Use [`MspMotorTelemetryRef`] to iterate over the reply directly from a frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_MOTOR_TELEMETRY")]
 pub struct MspMotorTelemetry {
     motors: heapless::Vec<MspMotorTelemetryEntry, MAX_MOTOR_TELEMETRY_ENTRIES, u8>,
 }

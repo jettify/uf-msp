@@ -1,23 +1,10 @@
 use rstest::rstest;
-use uf_msp::MspAck;
-use uf_msp::MspAltitude;
-use uf_msp::MspAttitude;
 use uf_msp::MspDecode;
 use uf_msp::MspDecodeError;
-use uf_msp::MspDisplayPort;
-use uf_msp::MspDisplayPortWriteString;
 use uf_msp::MspEncodeError;
 use uf_msp::MspFrame;
-use uf_msp::MspOsdCanvas;
-use uf_msp::MspOsdConfig;
-use uf_msp::MspOsdConfigTail;
 use uf_msp::MspParser;
 use uf_msp::MspPayload;
-use uf_msp::MspRequest;
-use uf_msp::MspSetOsdCanvas;
-use uf_msp::MspSetOsdConfig;
-use uf_msp::MspSetOsdGeneralConfig;
-use uf_msp::MspSetOsdGeneralTail;
 use uf_msp::MspVersion;
 use uf_msp::commands::MSP_ATTITUDE;
 use uf_msp::commands::MSP_DISPLAYPORT;
@@ -25,6 +12,19 @@ use uf_msp::commands::MSP_OSD_CANVAS;
 use uf_msp::commands::MSP_OSD_CONFIG;
 use uf_msp::commands::MSP_SET_OSD_CANVAS;
 use uf_msp::commands::MSP_SET_OSD_CONFIG;
+use uf_msp::packets::MspAck;
+use uf_msp::packets::MspAltitude;
+use uf_msp::packets::MspAttitude;
+use uf_msp::packets::MspDisplayPort;
+use uf_msp::packets::MspDisplayPortWriteString;
+use uf_msp::packets::MspOsdCanvas;
+use uf_msp::packets::MspOsdConfig;
+use uf_msp::packets::MspOsdConfigTail;
+use uf_msp::packets::MspRequest;
+use uf_msp::packets::MspSetOsdCanvas;
+use uf_msp::packets::MspSetOsdConfig;
+use uf_msp::packets::MspSetOsdGeneralConfig;
+use uf_msp::packets::MspSetOsdGeneralTail;
 use uf_msp::write_packet_to_buffer;
 
 use super::support::FrameFixture;
@@ -35,7 +35,7 @@ use super::support::wire;
 
 #[test]
 fn osd_config_replies_match_betaflight_layouts() {
-    use uf_msp::MspOsdConfigExtended;
+    use uf_msp::packets::MspOsdConfigExtended;
 
     let response = [
         0x61, 3, 1, 20, 0x34, 0x12, 0, 2, 0x78, 0x56, // header
@@ -228,9 +228,9 @@ fn osd_config_requests_and_ack_match_betaflight_layouts() {
 #[test]
 fn osd_config_decodes_fragmented_jumbo_frames() {
     use uf_msp::CapacityError;
-    use uf_msp::MAX_OSD_ITEMS;
-    use uf_msp::MAX_OSD_STATS;
-    use uf_msp::MAX_OSD_TIMERS;
+    use uf_msp::packets::MAX_OSD_ITEMS;
+    use uf_msp::packets::MAX_OSD_STATS;
+    use uf_msp::packets::MAX_OSD_TIMERS;
 
     let mut payload = vec![
         0x61,
@@ -359,12 +359,12 @@ fn osd_config_rejects_truncated_and_unrepresentable_settings() {
 
 #[test]
 fn ardupilot_and_inav_osd_telemetry_layouts_roundtrip() {
-    use uf_msp::MspAnalog;
-    use uf_msp::MspBatteryState;
-    use uf_msp::MspRawGps;
-    use uf_msp::MspRawGpsDop;
-    use uf_msp::MspStatus;
-    use uf_msp::MspStatusExtended;
+    use uf_msp::packets::MspAnalog;
+    use uf_msp::packets::MspBatteryState;
+    use uf_msp::packets::MspRawGps;
+    use uf_msp::packets::MspRawGpsDop;
+    use uf_msp::packets::MspStatus;
+    use uf_msp::packets::MspStatusExtended;
 
     // Sample values laid out as in ArduPilot's AP_MSP_Telem_Backend and INAV's fc_msp.
     let status = MspStatus {
@@ -461,9 +461,9 @@ fn ardupilot_and_inav_osd_telemetry_layouts_roundtrip() {
 
 #[test]
 fn osd_telemetry_firmware_layouts_decode_with_explicit_selection() {
-    use uf_msp::MspAltitudeWithBarometer;
-    use uf_msp::MspPx4RawGps;
-    use uf_msp::MspPx4Status;
+    use uf_msp::packets::MspAltitudeWithBarometer;
+    use uf_msp::packets::MspPx4RawGps;
+    use uf_msp::packets::MspPx4Status;
 
     uf_msp::msp_packet_enum! {
         #[derive(Debug, PartialEq)]
@@ -665,7 +665,7 @@ fn canvas_traffic_dispatches_empty_and_data_payloads(#[case] fixture: FrameFixtu
 
 #[test]
 fn displayport_detects_invalid_payloads_and_filters_directions() {
-    use uf_msp::MAX_DISPLAYPORT_GLYPHS;
+    use uf_msp::packets::MAX_DISPLAYPORT_GLYPHS;
 
     for payload in [&[][..], &[3, 2, 9], &[5, 0], &[6, 4, 9]] {
         assert!(matches!(
@@ -732,7 +732,7 @@ fn displayport_detects_invalid_payloads_and_filters_directions() {
 
 #[test]
 fn displayport_borrows_wide_glyph_writes_from_the_parser() {
-    use uf_msp::MspDisplayPortWriteStringRef;
+    use uf_msp::packets::MspDisplayPortWriteStringRef;
 
     let mut bytes = wire(MspVersion::V1, b'>', MSP_DISPLAYPORT, &[2]);
     let mut payload = vec![3, 2, 0, 0x43];

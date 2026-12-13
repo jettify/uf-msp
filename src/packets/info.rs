@@ -27,6 +27,7 @@ pub const MAX_FLIGHT_MODE_EXT_BYTES: usize = 15;
 /// `MSP_API_VERSION` response payload (`0x01`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_API_VERSION")]
 pub struct MspApiVersion {
     pub protocol_version: u8,
     pub api_version_major: u8,
@@ -59,6 +60,7 @@ impl MspPayload for MspApiVersion {
 /// `MSP_FC_VARIANT` response payload (`0x02`): 4-byte ASCII flight controller identifier (e.g. `*b"BTFL"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_FC_VARIANT")]
 pub struct MspFcVariant {
     pub identifier: [u8; 4],
 }
@@ -93,6 +95,7 @@ impl MspPayload for MspFcVariant {
 /// `MSP_FC_VERSION` response payload (`0x03`): 3-byte flight controller version (`major.minor.patch`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_FC_VERSION")]
 pub struct MspFcVersion {
     pub major: u8,
     pub minor: u8,
@@ -158,6 +161,7 @@ impl BoardInfoTail {
 /// Fields after the target name are ignored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_BOARD_INFO")]
 pub struct MspBoardInfo {
     pub identifier: [u8; 4],
     pub hardware_revision: u16,
@@ -339,6 +343,7 @@ pub const MAX_BUILD_OPTIONS: usize = (254 - 26) / 2;
 /// [`MspParser::decode_matching::<MspBuildInfo>`](crate::MspParser::decode_matching).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_BUILD_INFO")]
 pub struct MspBuildInfo {
     pub build_date: [u8; 11],
     pub build_time: [u8; 8],
@@ -414,6 +419,7 @@ impl MspPayload for MspBuildInfo {
 /// Craft name payload for `MSP_NAME` (`0x0A`) responses.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_NAME")]
 pub struct MspName {
     name: heapless::String<MAX_CRAFT_NAME_LEN, u8>,
 }
@@ -457,6 +463,7 @@ impl MspPayload for MspName {
 /// Craft name setter request payload for `MSP_SET_NAME` (`0x0B`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_SET_NAME")]
 pub struct MspSetName {
     name: heapless::String<MAX_CRAFT_NAME_LEN, u8>,
 }
@@ -657,6 +664,7 @@ impl MspStatusExtended {
 /// Use [`MspPx4Status`] for the short PX4 layout with gyro cycle time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_STATUS")]
 pub struct MspStatus {
     pub cycle_time_us: u16,
     pub i2c_error_count: u16,
@@ -880,6 +888,7 @@ impl MspPayload for MspStatus {
 /// Betaflight `MSP_STATUS_EX` response with the arming and configuration flags.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_STATUS_EX")]
 pub struct MspStatusEx {
     prefix: StatusPrefix,
     average_system_load_percent: u16,
@@ -1024,6 +1033,7 @@ impl MspPayload for MspStatusEx {
 /// Select this type when the sender is known to be PX4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_STATUS")]
 pub struct MspPx4Status {
     pub cycle_time_us: u16,
     pub i2c_error_count: u16,
@@ -1066,6 +1076,7 @@ impl MspPayload for MspPx4Status {
 /// Parameterized request payload for `MSP_REBOOT` (`0x44`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_REBOOT")]
 pub struct MspRebootRequest {
     /// Optional reboot mode (`0` = firmware, `1` = ROM bootloader, `2` = MSC, `3` = MSC UTC, `4` = flash bootloader).
     pub mode: Option<u8>,
@@ -1098,6 +1109,7 @@ impl MspPayload for MspRebootRequest {
 /// Response payload for `MSP_REBOOT` (`0x44`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_REBOOT")]
 pub struct MspRebootResponse {
     pub mode: u8,
     /// Present when `mode == MSP_REBOOT_MSC` (`2`) on targets with USB MSC support.
@@ -1137,6 +1149,7 @@ impl MspPayload for MspRebootResponse {
 /// The three 32-bit device identifier words returned by `MSP_UID`, in wire order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_UID")]
 pub struct MspUid {
     pub words: [u32; 3],
 }
@@ -1165,6 +1178,7 @@ impl MspPayload for MspUid {
 /// Firmware-specific enabled feature flags from `MSP_FEATURE_CONFIG`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_FEATURE_CONFIG")]
 pub struct MspFeatureConfig {
     pub enabled_features: u32,
 }

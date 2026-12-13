@@ -18,6 +18,7 @@ use super::rc::encode_channels;
 /// Starts or stops DVR recording on an ExpressLRS Backpack device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_ELRS_BACKPACK_SET_RECORDING_STATE")]
 pub struct MspBackpackSetRecordingState {
     pub recording: bool,
     pub delay_seconds: u16,
@@ -48,6 +49,7 @@ impl MspPayload for MspBackpackSetRecordingState {
 /// Enables or disables head-tracking forwarding on an ExpressLRS Backpack device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_ELRS_BACKPACK_SET_HEAD_TRACKING")]
 pub struct MspBackpackSetHeadTracking {
     pub enabled: bool,
 }
@@ -80,6 +82,7 @@ type HeadTrackingChannels = heapless::Vec<u16, MAX_BACKPACK_HEAD_TRACKING_CHANNE
 /// ExpressLRS Backpack head-tracking or trainer channel update.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_ELRS_BACKPACK_SET_PTR")]
 pub struct MspBackpackSetPtr {
     channels: HeadTrackingChannels,
 }

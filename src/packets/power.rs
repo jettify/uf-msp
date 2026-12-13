@@ -11,6 +11,7 @@ use crate::commands::MSP2_BATTERY_PROFILE;
 /// Voltage, current, consumption, and signal strength from `MSP_ANALOG`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_ANALOG")]
 pub struct MspAnalog {
     pub voltage_decivolts: u8,
     pub consumed_mah: u16,
@@ -61,6 +62,7 @@ impl MspPayload for MspAnalog {
 /// Battery status from `MSP_BATTERY_STATE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_BATTERY_STATE")]
 pub struct MspBatteryState {
     /// Zero indicates no battery was detected.
     pub cell_count: u8,
@@ -118,6 +120,7 @@ impl MspPayload for MspBatteryState {
 /// Requests a Betaflight battery profile via `MSP2_BATTERY_PROFILE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP2_BATTERY_PROFILE")]
 pub struct MspBatteryProfileRequest {
     /// Zero-based profile index. An empty request selects the active profile.
     pub profile_index: Option<u8>,
@@ -150,6 +153,7 @@ impl MspPayload for MspBatteryProfileRequest {
 /// Per-cell voltage thresholds and capacity from `MSP2_BATTERY_PROFILE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP2_BATTERY_PROFILE")]
 pub struct MspBatteryProfile {
     pub profile_index: u8,
     pub min_cell_centivolts: u16,
