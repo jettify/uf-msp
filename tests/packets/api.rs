@@ -24,6 +24,7 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MSP_SET_NAME, 11);
     assert_eq!(MSP_BATTERY_CONFIG, 32);
     assert_eq!(MSP_SET_BATTERY_CONFIG, 33);
+    assert_eq!(MSP_CF_SERIAL_CONFIG, 54);
     assert_eq!(MSP_ARMING_CONFIG, 61);
     assert_eq!(MSP_SET_ARMING_CONFIG, 62);
     assert_eq!(MSP_RX_MAP, 64);
@@ -143,6 +144,8 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::packets::MspSensorGps>();
     assert_defmt_format::<uf_msp::packets::MspSensorOpticalFlow>();
     assert_defmt_format::<uf_msp::packets::MspSensorRangefinder>();
+    assert_defmt_format::<uf_msp::packets::MspSerialConfigRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspSerialPortConfig>();
     assert_defmt_format::<uf_msp::packets::MspOsdConfig>();
     assert_defmt_format::<uf_msp::packets::MspOsdConfigExtended>();
     assert_defmt_format::<uf_msp::packets::MspOsdConfigTail>();

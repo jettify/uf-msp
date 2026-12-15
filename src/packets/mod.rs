@@ -18,6 +18,7 @@ mod passthrough;
 mod power;
 mod rc;
 mod sensors;
+mod serial;
 mod telemetry;
 mod vtx;
 
@@ -80,6 +81,8 @@ pub use rc::MspSetRawRc;
 pub use sensors::MspSensorGps;
 pub use sensors::MspSensorOpticalFlow;
 pub use sensors::MspSensorRangefinder;
+pub use serial::MspSerialConfigRef;
+pub use serial::MspSerialPortConfig;
 pub use telemetry::MspAltitude;
 pub use telemetry::MspAltitudeWithBarometer;
 pub use telemetry::MspAttitude;

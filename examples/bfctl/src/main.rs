@@ -23,6 +23,7 @@ use uf_msp::packets::MspFcVersion;
 use uf_msp::packets::MspName;
 use uf_msp::packets::MspRc;
 use uf_msp::packets::MspRxMap;
+use uf_msp::packets::MspSerialPortConfig;
 use uf_msp::packets::MspStatus;
 
 #[derive(Parser)]
@@ -44,6 +45,8 @@ struct Args {
 enum Command {
     /// List serial ports and available USB product names
     Ports,
+    /// Show the controller's serial-port functions and baud rates
+    Serial,
     /// Show the Betaflight version, craft name, and board target
     Info,
     /// Show sensors, loop timing, CPU load, and arming blockers
@@ -105,6 +108,7 @@ fn run(args: &Args, out: &mut impl Write, terminal: bool) -> Result<()> {
 
     match args.command {
         Command::Ports => Ok(()),
+        Command::Serial => show_serial(&client.serial_config()?, out),
         Command::Info => show_info(&mut client, api, out),
         Command::Status => show_status(&client.query()?, api, out),
         Command::Battery => show_battery(client.query()?, out),
@@ -139,6 +143,80 @@ fn list_ports(out: &mut impl Write) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn show_serial(ports: &[MspSerialPortConfig], out: &mut impl Write) -> Result<()> {
+    const FUNCTIONS: [Option<&str>; 18] = [
+        Some("MSP"),
+        Some("GPS"),
+        Some("FrSky Hub"),
+        Some("HoTT"),
+        Some("LTM"),
+        Some("SmartPort"),
+        Some("Serial RX"),
+        Some("Blackbox"),
+        None,
+        Some("MAVLink"),
+        Some("ESC sensor"),
+        Some("SmartAudio"),
+        Some("iBus"),
+        Some("Tramp"),
+        Some("RC device"),
+        Some("Rangefinder"),
+        Some("FrSky OSD"),
+        Some("VTX MSP"),
+    ];
+
+    if ports.is_empty() {
+        writeln!(out, "No controller serial ports reported.")?;
+        return Ok(());
+    }
+    writeln!(
+        out,
+        "PORT          MSP BAUD   GPS BAUD  TELEM BAUD    BB BAUD  FUNCTIONS"
+    )?;
+    for port in ports {
+        let name = match port.identifier {
+            id @ 0..=9 => format!("UART{}", id + 1),
+            20 => "USB VCP".to_owned(),
+            id @ 30..=31 => format!("SOFTSERIAL{}", id - 29),
+            40 => "LPUART1".to_owned(),
+            id @ 50..=65 => format!("UART{}", id - 50),
+            id @ 70..=79 => format!("PIOUART{}", id - 70),
+            id => format!("Port {id}"),
+        };
+        writeln!(
+            out,
+            "{name:<12} {:>9} {:>10} {:>11} {:>10}  {}",
+            baud_label(port.msp_baud_index),
+            baud_label(port.gps_baud_index),
+            baud_label(port.telemetry_baud_index),
+            baud_label(port.blackbox_baud_index),
+            format_bits(port.function_mask, |bit| FUNCTIONS
+                .get(bit)
+                .copied()
+                .flatten()),
+        )?;
+    }
+    if ports.iter().all(|port| port.function_mask == 0) {
+        writeln!(
+            out,
+            "Some Betaflight builds omit port assignments from MSP replies."
+        )?;
+    }
+    Ok(())
+}
+
+fn baud_label(index: u8) -> String {
+    const RATES: [u32; 16] = [
+        0, 9600, 19200, 38400, 57600, 115200, 230400, 250000, 400000, 460800, 500000, 921600,
+        1000000, 1500000, 2000000, 2470000,
+    ];
+    match RATES.get(usize::from(index)) {
+        Some(0) => "AUTO".to_owned(),
+        Some(rate) => rate.to_string(),
+        None => format!("Index {index}"),
+    }
 }
 
 fn show_info(
