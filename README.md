@@ -179,7 +179,7 @@ over MSP.
 | `MSP_SET_RSSI_CONFIG` | `0x33` | 🔴 | Set RSSI configuration |
 | `MSP_ADJUSTMENT_RANGES` | `0x34` | 🔴 | Get adjustment ranges |
 | `MSP_SET_ADJUSTMENT_RANGE` | `0x35` | 🔴 | Set adjustment range |
-| `MSP_CF_SERIAL_CONFIG` | `0x36` | 🔴 | Get Cleanflight serial configuration |
+| `MSP_CF_SERIAL_CONFIG` | `0x36` | 🟢 | Empty request and borrowed Betaflight port records with 16-bit function masks |
 | `MSP_VOLTAGE_METER_CONFIG` | `0x38` | 🔴 | Get voltage meter configuration |
 | `MSP_SET_VOLTAGE_METER_CONFIG` | `0x39` | 🔴 | Set voltage meter configuration |
 | `MSP_SONAR_ALTITUDE` | `0x3A` | 🔴 | Get sonar altitude in centimeters |
@@ -321,7 +321,7 @@ over MSP.
 | `MSP_ELRS_BACKPACK_SET_HEAD_TRACKING` | `0x030D` | 🟢 | Enable or disable head-tracking forwarding |
 | `MSP_ELRS_BACKPACK_SET_PTR` | `0x0383` | 🟢 | Send head-tracking or trainer channel values |
 | **MSPv2 common commands** |  |  |  |
-| `MSP2_COMMON_SERIAL_CONFIG` | `0x1009` | 🔴 |  |
+| `MSP2_COMMON_SERIAL_CONFIG` | `0x1009` | 🟢 | Empty request and borrowed Betaflight port records with 32-bit function masks |
 | `MSP2_SENSOR_RANGEFINDER_LIDARMT` | `0x1F01` | 🟢 | Sensor quality and signed distance in millimeters |
 | `MSP2_SENSOR_OPTICALFLOW_MT` | `0x1F02` | 🟢 | Sensor quality and signed X/Y motion |
 | `MSP2_SENSOR_GPS` | `0x1F03` | 🟢 | Sensor fix, position, velocity, accuracy, and time |
