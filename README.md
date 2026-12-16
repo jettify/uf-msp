@@ -159,7 +159,7 @@ over MSP.
 | `MSP_SET_NAME` | `0x0B` | 🟢 | Owned setter request and ACK response decoding; Sets board name - betaflight |
 | `MSP_BATTERY_CONFIG` | `0x20` | 🔴 | Get battery configuration |
 | `MSP_SET_BATTERY_CONFIG` | `0x21` | 🔴 | Set battery configuration |
-| `MSP_MODE_RANGES` | `0x22` | 🔴 | Returns all mode ranges |
+| `MSP_MODE_RANGES` | `0x22` | 🟢 | Borrowed Betaflight mode range records (`MspModeRangesRef`) |
 | `MSP_SET_MODE_RANGE` | `0x23` | 🔴 | Sets a single mode range |
 | `MSP_FEATURE_CONFIG` | `0x24` | 🟢 | Polling request and enabled feature flags |
 | `MSP_SET_FEATURE_CONFIG` | `0x25` | 🔴 | Set feature configuration |
@@ -230,10 +230,10 @@ over MSP.
 | `MSP_ANALOG` | `0x6E` | 🟢 | Polling request and voltage, current, consumption, and RSSI |
 | `MSP_RC_TUNING` | `0x6F` | 🔴 | RC rate, rc expo, rollpitch rate, yaw rate, dyn throttle PID |
 | `MSP_PID` | `0x70` | 🔴 | P I D coeff (9 are used currently) |
-| `MSP_BOXNAMES` | `0x74` | 🔴 | The aux switch names |
+| `MSP_BOXNAMES` | `0x74` | 🟢 | Borrowed Betaflight mode names (`MspBoxNamesRef`) |
 | `MSP_PIDNAMES` | `0x75` | 🔴 | The PID names |
 | `MSP_WP` | `0x76` | 🔴 | Get a WP, WP# is in the payload, returns (WP#, lat, lon, alt, flags) WP#0-home, WP#16-poshold |
-| `MSP_BOXIDS` | `0x77` | 🔴 | Get the permanent IDs associated to BOXes |
+| `MSP_BOXIDS` | `0x77` | 🟢 | Borrowed Betaflight permanent mode IDs (`MspBoxIdsRef`) |
 | `MSP_SERVO_CONFIGURATIONS` | `0x78` | 🔴 | All servo configurations |
 | `MSP_NAV_STATUS` | `0x79` | 🔴 | Returns navigation status |
 | `MSP_NAV_CONFIG` | `0x7A` | 🔴 | Returns navigation parameters |
@@ -303,7 +303,7 @@ over MSP.
 | `MSP_SET_VTXTABLE_BAND` | `0xE3` | 🔴 | Set vtxTable band/channel data |
 | `MSP_SET_VTXTABLE_POWERLEVEL` | `0xE4` | 🔴 | Set vtxTable powerLevel data |
 | `MSP_MULTIPLE_MSP` | `0xE6` | 🔴 | Request multiple MSPs in one request |
-| `MSP_MODE_RANGES_EXTRA` | `0xEE` | 🔴 | Extra mode range data |
+| `MSP_MODE_RANGES_EXTRA` | `0xEE` | 🟢 | Borrowed Betaflight mode logic and links (`MspModeRangesExtraRef`) |
 | `MSP_SET_ACC_TRIM` | `0xEF` | 🔴 | Set acc angle trim values |
 | `MSP_ACC_TRIM` | `0xF0` | 🔴 | Get acc angle trim values |
 | `MSP_SERVO_MIX_RULES` | `0xF1` | 🔴 | Get servo mixer configuration |
