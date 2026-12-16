@@ -24,6 +24,7 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MSP_SET_NAME, 11);
     assert_eq!(MSP_BATTERY_CONFIG, 32);
     assert_eq!(MSP_SET_BATTERY_CONFIG, 33);
+    assert_eq!(MSP_MODE_RANGES, 34);
     assert_eq!(MSP_CF_SERIAL_CONFIG, 54);
     assert_eq!(MSP_ARMING_CONFIG, 61);
     assert_eq!(MSP_SET_ARMING_CONFIG, 62);
@@ -70,6 +71,7 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MSP_SET_MOTOR, 214);
     assert_eq!(MSP_SET_VTXTABLE_POWERLEVEL, 228);
     assert_eq!(MSP_MULTIPLE_MSP, 230);
+    assert_eq!(MSP_MODE_RANGES_EXTRA, 238);
     assert_eq!(MSP_EEPROM_WRITE, 250);
     assert_eq!(MSP_DEBUGMSG, 253);
     assert_eq!(MSP_DEBUG, 254);
@@ -146,6 +148,12 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::packets::MspSensorRangefinder>();
     assert_defmt_format::<uf_msp::packets::MspSerialConfigRef<'static>>();
     assert_defmt_format::<uf_msp::packets::MspSerialPortConfig>();
+    assert_defmt_format::<uf_msp::packets::MspBoxIdsRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspBoxNamesRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspModeRangesRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspModeRangesExtraRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspModeRange>();
+    assert_defmt_format::<uf_msp::packets::MspModeRangeExtra>();
     assert_defmt_format::<uf_msp::packets::MspOsdConfig>();
     assert_defmt_format::<uf_msp::packets::MspOsdConfigExtended>();
     assert_defmt_format::<uf_msp::packets::MspOsdConfigTail>();

@@ -13,6 +13,7 @@ mod api;
 mod dispatch;
 mod framing;
 mod layouts;
+mod modes;
 mod osd;
 mod serial;
 mod support;
