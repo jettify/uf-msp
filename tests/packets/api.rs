@@ -25,12 +25,15 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MSP_BATTERY_CONFIG, 32);
     assert_eq!(MSP_SET_BATTERY_CONFIG, 33);
     assert_eq!(MSP_MODE_RANGES, 34);
+    assert_eq!(MSP_RX_CONFIG, 44);
     assert_eq!(MSP_CF_SERIAL_CONFIG, 54);
     assert_eq!(MSP_ARMING_CONFIG, 61);
     assert_eq!(MSP_SET_ARMING_CONFIG, 62);
     assert_eq!(MSP_RX_MAP, 64);
     assert_eq!(MSP_REBOOT, 68);
     assert_eq!(MSP_DATAFLASH_READ, 71);
+    assert_eq!(MSP_FAILSAFE_CONFIG, 75);
+    assert_eq!(MSP_RXFAIL_CONFIG, 77);
     assert_eq!(MSP_VTX_CONFIG, 88);
     assert_eq!(MSP_SET_VTX_CONFIG, 89);
     assert_eq!(MSP_ADVANCED_CONFIG, 90);
@@ -167,6 +170,9 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::packets::MspBackpackSetPtr>();
     assert_defmt_format::<uf_msp::packets::MspBackpackSetRecordingState>();
     assert_defmt_format::<uf_msp::packets::MspRc>();
+    assert_defmt_format::<uf_msp::packets::MspRxConfig>();
+    assert_defmt_format::<uf_msp::packets::MspFailsafeConfig>();
+    assert_defmt_format::<uf_msp::packets::MspRxFailsafeConfig>();
     assert_defmt_format::<uf_msp::packets::MspSetRawRc>();
 }
 

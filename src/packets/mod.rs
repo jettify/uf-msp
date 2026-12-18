@@ -18,6 +18,7 @@ mod osd;
 mod passthrough;
 mod power;
 mod rc;
+mod rx;
 mod sensors;
 mod serial;
 mod telemetry;
@@ -85,6 +86,13 @@ pub use rc::MAX_RC_CHANNELS;
 pub use rc::MspRc;
 pub use rc::MspRxMap;
 pub use rc::MspSetRawRc;
+pub use rx::MspFailsafeConfig;
+pub use rx::MspRxConfig;
+pub use rx::MspRxConfigTail;
+pub use rx::MspRxExpressLrsConfig;
+pub use rx::MspRxFailsafeChannel;
+pub use rx::MspRxFailsafeConfig;
+pub use rx::MspRxSmoothingExtension;
 pub use sensors::MspSensorGps;
 pub use sensors::MspSensorOpticalFlow;
 pub use sensors::MspSensorRangefinder;
@@ -143,6 +151,7 @@ impl_try_from_bytes!(
     MspDisplayPort,
     MspFcVariant,
     MspFcVersion,
+    MspFailsafeConfig,
     MspFeatureConfig,
     MspMotorConfig,
     MspMotorTelemetry,
@@ -156,6 +165,8 @@ impl_try_from_bytes!(
     MspRc,
     MspRebootRequest,
     MspRebootResponse,
+    MspRxConfig,
+    MspRxFailsafeConfig,
     MspRxMap,
     MspSensorGps,
     MspSensorOpticalFlow,

@@ -15,6 +15,7 @@ mod framing;
 mod layouts;
 mod modes;
 mod osd;
+mod rx;
 mod serial;
 mod support;
 mod telemetry;

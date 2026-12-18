@@ -169,7 +169,7 @@ over MSP.
 | `MSP_SET_CURRENT_METER_CONFIG` | `0x29` | 🔴 | Set current meter configuration |
 | `MSP_MIXER_CONFIG` | `0x2A` | 🔴 | Get mixer configuration |
 | `MSP_SET_MIXER_CONFIG` | `0x2B` | 🔴 | Set mixer configuration |
-| `MSP_RX_CONFIG` | `0x2C` | 🔴 | Get RX configuration |
+| `MSP_RX_CONFIG` | `0x2C` | 🟢 | Empty request and typed Betaflight receiver configuration (`MspRxConfig`, API 1.41–1.47 layouts) |
 | `MSP_SET_RX_CONFIG` | `0x2D` | 🔴 | Set RX configuration |
 | `MSP_LED_COLORS` | `0x2E` | 🔴 | Get LED colors |
 | `MSP_SET_LED_COLORS` | `0x2F` | 🔴 | Set LED colors |
@@ -193,9 +193,9 @@ over MSP.
 | `MSP_DATAFLASH_SUMMARY` | `0x46` | 🔴 | Get description of dataflash chip |
 | `MSP_DATAFLASH_READ` | `0x47` | 🔴 | Get content of dataflash chip |
 | `MSP_DATAFLASH_ERASE` | `0x48` | 🔴 | Erase dataflash chip |
-| `MSP_FAILSAFE_CONFIG` | `0x4B` | 🔴 | Get failsafe settings |
+| `MSP_FAILSAFE_CONFIG` | `0x4B` | 🟢 | Empty request and typed Betaflight failsafe settings (`MspFailsafeConfig`) |
 | `MSP_SET_FAILSAFE_CONFIG` | `0x4C` | 🔴 | Set failsafe settings |
-| `MSP_RXFAIL_CONFIG` | `0x4D` | 🔴 | Get RX failsafe settings |
+| `MSP_RXFAIL_CONFIG` | `0x4D` | 🟢 | Empty request and per-channel Betaflight failsafe settings (`MspRxFailsafeConfig`) |
 | `MSP_SET_RXFAIL_CONFIG` | `0x4E` | 🔴 | Set RX failsafe settings |
 | `MSP_SDCARD_SUMMARY` | `0x4F` | 🔴 | Get SD card state |
 | `MSP_BLACKBOX_CONFIG` | `0x50` | 🔴 | Get blackbox settings |
