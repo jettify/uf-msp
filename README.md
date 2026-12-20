@@ -190,15 +190,15 @@ over MSP.
 | `MSP_RX_MAP` | `0x40` | 🟢 | Polling request and eight Betaflight receiver input indexes |
 | `MSP_SET_RX_MAP` | `0x41` | 🔴 | Set RX map, numchannels to set comes from MSP_RX_MAP |
 | `MSP_REBOOT` | `0x44` | 🟢 | Owned parameterized request and response decoding; Reboot settings |
-| `MSP_DATAFLASH_SUMMARY` | `0x46` | 🔴 | Get description of dataflash chip |
+| `MSP_DATAFLASH_SUMMARY` | `0x46` | 🟢 | Empty request and typed dataflash storage summary (`MspDataflashSummary`) |
 | `MSP_DATAFLASH_READ` | `0x47` | 🔴 | Get content of dataflash chip |
 | `MSP_DATAFLASH_ERASE` | `0x48` | 🔴 | Erase dataflash chip |
 | `MSP_FAILSAFE_CONFIG` | `0x4B` | 🟢 | Empty request and typed Betaflight failsafe settings (`MspFailsafeConfig`) |
 | `MSP_SET_FAILSAFE_CONFIG` | `0x4C` | 🔴 | Set failsafe settings |
 | `MSP_RXFAIL_CONFIG` | `0x4D` | 🟢 | Empty request and per-channel Betaflight failsafe settings (`MspRxFailsafeConfig`) |
 | `MSP_SET_RXFAIL_CONFIG` | `0x4E` | 🔴 | Set RX failsafe settings |
-| `MSP_SDCARD_SUMMARY` | `0x4F` | 🔴 | Get SD card state |
-| `MSP_BLACKBOX_CONFIG` | `0x50` | 🔴 | Get blackbox settings |
+| `MSP_SDCARD_SUMMARY` | `0x4F` | 🟢 | Empty request and typed SD card state and capacity (`MspSdCardSummary`) |
+| `MSP_BLACKBOX_CONFIG` | `0x50` | 🟢 | Empty request and typed Betaflight Blackbox configuration (`MspBlackboxConfig`) |
 | `MSP_SET_BLACKBOX_CONFIG` | `0x51` | 🔴 | Set blackbox settings |
 | `MSP_TRANSPONDER_CONFIG` | `0x52` | 🔴 | Get transponder settings |
 | `MSP_SET_TRANSPONDER_CONFIG` | `0x53` | 🔴 | Set transponder settings |

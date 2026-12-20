@@ -9,6 +9,7 @@
 //! PX4's `MSP_STATUS` layout and [`MspStatus`] for the Betaflight layout.
 
 mod backpack;
+mod blackbox;
 mod displayport;
 mod empty;
 mod info;
@@ -28,6 +29,10 @@ pub use backpack::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
 pub use backpack::MspBackpackSetHeadTracking;
 pub use backpack::MspBackpackSetPtr;
 pub use backpack::MspBackpackSetRecordingState;
+pub use blackbox::MspBlackboxConfig;
+pub use blackbox::MspBlackboxConfigTail;
+pub use blackbox::MspDataflashSummary;
+pub use blackbox::MspSdCardSummary;
 pub use displayport::MAX_DISPLAYPORT_GLYPHS;
 pub use displayport::MspDisplayPort;
 pub use displayport::MspDisplayPortWriteString;
@@ -145,9 +150,11 @@ impl_try_from_bytes!(
     MspBatteryProfile,
     MspBatteryProfileRequest,
     MspBatteryState,
+    MspBlackboxConfig,
     MspBoardInfo,
     MspBuildInfo,
     MspCompGps,
+    MspDataflashSummary,
     MspDisplayPort,
     MspFcVariant,
     MspFcVersion,
@@ -168,6 +175,7 @@ impl_try_from_bytes!(
     MspRxConfig,
     MspRxFailsafeConfig,
     MspRxMap,
+    MspSdCardSummary,
     MspSensorGps,
     MspSensorOpticalFlow,
     MspSensorRangefinder,

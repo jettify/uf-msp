@@ -10,6 +10,7 @@
 )]
 
 mod api;
+mod blackbox;
 mod dispatch;
 mod framing;
 mod layouts;

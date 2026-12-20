@@ -31,9 +31,12 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MSP_SET_ARMING_CONFIG, 62);
     assert_eq!(MSP_RX_MAP, 64);
     assert_eq!(MSP_REBOOT, 68);
+    assert_eq!(MSP_DATAFLASH_SUMMARY, 70);
     assert_eq!(MSP_DATAFLASH_READ, 71);
     assert_eq!(MSP_FAILSAFE_CONFIG, 75);
     assert_eq!(MSP_RXFAIL_CONFIG, 77);
+    assert_eq!(MSP_SDCARD_SUMMARY, 79);
+    assert_eq!(MSP_BLACKBOX_CONFIG, 80);
     assert_eq!(MSP_VTX_CONFIG, 88);
     assert_eq!(MSP_SET_VTX_CONFIG, 89);
     assert_eq!(MSP_ADVANCED_CONFIG, 90);
@@ -171,6 +174,10 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::packets::MspBackpackSetRecordingState>();
     assert_defmt_format::<uf_msp::packets::MspRc>();
     assert_defmt_format::<uf_msp::packets::MspRxConfig>();
+    assert_defmt_format::<uf_msp::packets::MspBlackboxConfig>();
+    assert_defmt_format::<uf_msp::packets::MspBlackboxConfigTail>();
+    assert_defmt_format::<uf_msp::packets::MspDataflashSummary>();
+    assert_defmt_format::<uf_msp::packets::MspSdCardSummary>();
     assert_defmt_format::<uf_msp::packets::MspFailsafeConfig>();
     assert_defmt_format::<uf_msp::packets::MspRxFailsafeConfig>();
     assert_defmt_format::<uf_msp::packets::MspSetRawRc>();
