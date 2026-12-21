@@ -10,6 +10,7 @@
 
 mod backpack;
 mod blackbox;
+mod cli;
 mod displayport;
 mod empty;
 mod info;
@@ -33,6 +34,12 @@ pub use blackbox::MspBlackboxConfig;
 pub use blackbox::MspBlackboxConfigTail;
 pub use blackbox::MspDataflashSummary;
 pub use blackbox::MspSdCardSummary;
+pub use cli::MspCliCommandRef;
+pub use cli::MspCliCommandRequest;
+pub use cli::MspCliSettingInfoRef;
+pub use cli::MspCliSettingInfoRequest;
+pub use cli::MspCliSettingRef;
+pub use cli::MspCliSettingRequest;
 pub use displayport::MAX_DISPLAYPORT_GLYPHS;
 pub use displayport::MspDisplayPort;
 pub use displayport::MspDisplayPortWriteString;
@@ -120,6 +127,8 @@ pub use vtx::MspVtxTableDimensions;
 
 use crate::MspDecode;
 use crate::MspDecodeError;
+use crate::MspDirection;
+use crate::MspFrame;
 use crate::MspParser;
 use crate::MspPayload;
 
@@ -152,6 +161,9 @@ impl_try_from_bytes!(
     MspBatteryState,
     MspBlackboxConfig,
     MspBoardInfo,
+    MspCliCommandRequest,
+    MspCliSettingInfoRequest,
+    MspCliSettingRequest,
     MspBuildInfo,
     MspCompGps,
     MspDataflashSummary,
@@ -191,6 +203,21 @@ impl_try_from_bytes!(
     MspUid,
     MspVtxConfig,
 );
+
+fn decode_reply<'a, T>(
+    frame: MspFrame<'a>,
+    command_id: u16,
+    decode: impl FnOnce(&'a [u8]) -> Result<T, MspDecodeError>,
+) -> Option<Result<T, MspDecodeError>> {
+    if frame.command_id() != command_id {
+        return None;
+    }
+    match frame.direction() {
+        MspDirection::Request => None,
+        MspDirection::Response => Some(decode(frame.payload())),
+        MspDirection::Error => Some(Err(MspDecodeError::RemoteError { command_id })),
+    }
+}
 
 impl<const N: usize> MspParser<N> {
     /// Decodes matching frames and skips unrelated frames.
