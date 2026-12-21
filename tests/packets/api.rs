@@ -95,6 +95,19 @@ fn public_command_constants_match_wire_ids() {
     assert_eq!(MSP2_CLI_SETTING_INFO, 0x3011);
     assert_eq!(MSP2_CLI_COMMAND, 0x3012);
 
+    assert_eq!(
+        uf_msp::packets::MspCliSettingRequest::COMMAND_ID,
+        MSP2_CLI_SETTING
+    );
+    assert_eq!(
+        uf_msp::packets::MspCliSettingInfoRequest::COMMAND_ID,
+        MSP2_CLI_SETTING_INFO
+    );
+    assert_eq!(
+        uf_msp::packets::MspCliCommandRequest::COMMAND_ID,
+        MSP2_CLI_COMMAND
+    );
+
     assert_eq!(MspRawImu::COMMAND_ID, MSP_RAW_IMU);
     assert_eq!(MspAttitude::COMMAND_ID, MSP_ATTITUDE);
     assert_eq!(MspAltitude::COMMAND_ID, MSP_ALTITUDE);
@@ -152,6 +165,12 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::packets::MspSensorGps>();
     assert_defmt_format::<uf_msp::packets::MspSensorOpticalFlow>();
     assert_defmt_format::<uf_msp::packets::MspSensorRangefinder>();
+    assert_defmt_format::<uf_msp::packets::MspCliCommandRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspCliCommandRequest>();
+    assert_defmt_format::<uf_msp::packets::MspCliSettingInfoRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspCliSettingInfoRequest>();
+    assert_defmt_format::<uf_msp::packets::MspCliSettingRef<'static>>();
+    assert_defmt_format::<uf_msp::packets::MspCliSettingRequest>();
     assert_defmt_format::<uf_msp::packets::MspSerialConfigRef<'static>>();
     assert_defmt_format::<uf_msp::packets::MspSerialPortConfig>();
     assert_defmt_format::<uf_msp::packets::MspBoxIdsRef<'static>>();

@@ -342,6 +342,6 @@ over MSP.
 | `MSP2_GYRO_SENSOR_ACTIVE` | `0x300D` | 🔴 |  |
 | `MSP2_BATTERY_PROFILE` | `0x300E` | 🟢 | Betaflight profile query with optional index, voltage thresholds, and capacity |
 | `MSP2_SET_BATTERY_PROFILE` | `0x300F` | 🔴 |  |
-| `MSP2_CLI_SETTING` | `0x3010` | 🔴 |  |
-| `MSP2_CLI_SETTING_INFO` | `0x3011` | 🔴 |  |
-| `MSP2_CLI_COMMAND` | `0x3012` | 🔴 |  |
+| `MSP2_CLI_SETTING` | `0x3010` | 🟢 | Read or write a named Betaflight setting |
+| `MSP2_CLI_SETTING_INFO` | `0x3011` | 🟢 | Paged setting metadata with borrowed replies |
+| `MSP2_CLI_COMMAND` | `0x3012` | 🟢 | CLI command and paged output with borrowed replies |

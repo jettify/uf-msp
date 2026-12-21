@@ -11,6 +11,7 @@
 
 mod api;
 mod blackbox;
+mod cli;
 mod dispatch;
 mod framing;
 mod layouts;

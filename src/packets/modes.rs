@@ -1,11 +1,11 @@
 use crate::MspDecodeError;
-use crate::MspDirection;
 use crate::MspFrame;
 use crate::codec::PayloadReader;
 use crate::commands::MSP_BOXIDS;
 use crate::commands::MSP_BOXNAMES;
 use crate::commands::MSP_MODE_RANGES;
 use crate::commands::MSP_MODE_RANGES_EXTRA;
+use crate::packets::decode_reply;
 
 /// Borrowed permanent mode IDs from one Betaflight `MSP_BOXIDS` reply.
 ///
@@ -221,20 +221,5 @@ impl<'a> TryFrom<&'a [u8]> for MspModeRangesExtraRef<'a> {
         }
         let (records, _) = bytes.as_chunks::<MODE_RANGE_EXTRA_SIZE>();
         Ok(Self { records })
-    }
-}
-
-fn decode_reply<'a, T>(
-    frame: MspFrame<'a>,
-    command_id: u16,
-    decode: impl FnOnce(&'a [u8]) -> Result<T, MspDecodeError>,
-) -> Option<Result<T, MspDecodeError>> {
-    if frame.command_id() != command_id {
-        return None;
-    }
-    match frame.direction() {
-        MspDirection::Request => None,
-        MspDirection::Response => Some(decode(frame.payload())),
-        MspDirection::Error => Some(Err(MspDecodeError::RemoteError { command_id })),
     }
 }
