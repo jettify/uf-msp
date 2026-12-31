@@ -188,6 +188,8 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::packets::MspSetVtxConfig>();
     assert_defmt_format::<uf_msp::packets::MspSetVtxTail>();
     assert_defmt_format::<uf_msp::packets::MspVtxConfig>();
+    assert_defmt_format::<uf_msp::packets::MspInavVtxConfig>();
+    assert_defmt_format::<uf_msp::packets::MspInavVtxDeviceConfig>();
     assert_defmt_format::<uf_msp::packets::MspBackpackSetHeadTracking>();
     assert_defmt_format::<uf_msp::packets::MspBackpackSetPtr>();
     assert_defmt_format::<uf_msp::packets::MspBackpackSetRecordingState>();
@@ -195,6 +197,9 @@ fn public_types_implement_defmt_format() {
     assert_defmt_format::<uf_msp::packets::MspRxConfig>();
     assert_defmt_format::<uf_msp::packets::MspBlackboxConfig>();
     assert_defmt_format::<uf_msp::packets::MspBlackboxConfigTail>();
+    assert_defmt_format::<uf_msp::packets::MspDataflashReadRequest>();
+    assert_defmt_format::<uf_msp::packets::MspDataflashReadReplyFormat>();
+    assert_defmt_format::<uf_msp::packets::MspDataflashReadReplyRef<'static>>();
     assert_defmt_format::<uf_msp::packets::MspDataflashSummary>();
     assert_defmt_format::<uf_msp::packets::MspSdCardSummary>();
     assert_defmt_format::<uf_msp::packets::MspFailsafeConfig>();

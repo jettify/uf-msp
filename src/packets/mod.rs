@@ -32,6 +32,9 @@ pub use backpack::MspBackpackSetPtr;
 pub use backpack::MspBackpackSetRecordingState;
 pub use blackbox::MspBlackboxConfig;
 pub use blackbox::MspBlackboxConfigTail;
+pub use blackbox::MspDataflashReadReplyFormat;
+pub use blackbox::MspDataflashReadReplyRef;
+pub use blackbox::MspDataflashReadRequest;
 pub use blackbox::MspDataflashSummary;
 pub use blackbox::MspSdCardSummary;
 pub use cli::MspCliCommandRef;
@@ -119,6 +122,8 @@ pub use telemetry::MspRawGps;
 pub use telemetry::MspRawGpsDop;
 pub use telemetry::MspRawGpsExtended;
 pub use telemetry::MspRawImu;
+pub use vtx::MspInavVtxConfig;
+pub use vtx::MspInavVtxDeviceConfig;
 pub use vtx::MspSetVtxConfig;
 pub use vtx::MspSetVtxTail;
 pub use vtx::MspVtxConfig;
@@ -166,12 +171,14 @@ impl_try_from_bytes!(
     MspCliSettingRequest,
     MspBuildInfo,
     MspCompGps,
+    MspDataflashReadRequest,
     MspDataflashSummary,
     MspDisplayPort,
     MspFcVariant,
     MspFcVersion,
     MspFailsafeConfig,
     MspFeatureConfig,
+    MspInavVtxConfig,
     MspMotorConfig,
     MspMotorTelemetry,
     MspName,

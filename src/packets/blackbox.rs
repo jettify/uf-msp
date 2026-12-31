@@ -1,9 +1,12 @@
 use crate::MspDecodeError;
+use crate::MspDirection;
 use crate::MspEncodeError;
+use crate::MspFrame;
 use crate::MspPayload;
 use crate::codec::PayloadReader;
 use crate::codec::PayloadWriter;
 use crate::commands::MSP_BLACKBOX_CONFIG;
+use crate::commands::MSP_DATAFLASH_READ;
 use crate::commands::MSP_DATAFLASH_SUMMARY;
 use crate::commands::MSP_SDCARD_SUMMARY;
 
@@ -151,6 +154,197 @@ impl MspPayload for MspDataflashSummary {
         writer.write_u32(self.total_size_bytes)?;
         writer.write_u32(self.used_size_bytes)?;
         Ok(writer.written())
+    }
+}
+
+/// Request to read a block of Blackbox flash data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_DATAFLASH_READ")]
+pub enum MspDataflashReadRequest {
+    /// Uses the firmware's default block length of 128 bytes.
+    DefaultLength { address: u32 },
+    /// Requests an explicit byte count on INAV and Betaflight.
+    WithLength { address: u32, length: u16 },
+    /// Betaflight request with an explicit compression flag.
+    ///
+    /// Leave compression disabled to decode the reply with
+    /// [`MspDataflashReadReplyRef`].
+    WithCompressionFlag {
+        address: u32,
+        length: u16,
+        allow_compression: bool,
+    },
+}
+
+impl MspDataflashReadRequest {
+    /// Returns the flash address to read from.
+    #[must_use]
+    pub const fn address(&self) -> u32 {
+        match *self {
+            Self::DefaultLength { address }
+            | Self::WithLength { address, .. }
+            | Self::WithCompressionFlag { address, .. } => address,
+        }
+    }
+
+    /// Returns the byte count when the request specifies one.
+    #[must_use]
+    pub const fn length(&self) -> Option<u16> {
+        match *self {
+            Self::DefaultLength { .. } => None,
+            Self::WithLength { length, .. } | Self::WithCompressionFlag { length, .. } => {
+                Some(length)
+            }
+        }
+    }
+
+    /// Returns the compression flag when explicitly present in the request.
+    #[must_use]
+    pub const fn allow_compression(&self) -> Option<bool> {
+        match *self {
+            Self::WithCompressionFlag {
+                allow_compression, ..
+            } => Some(allow_compression),
+            _ => None,
+        }
+    }
+}
+
+impl MspPayload for MspDataflashReadRequest {
+    const COMMAND_ID: u16 = MSP_DATAFLASH_READ;
+    const DIRECTION: MspDirection = MspDirection::Request;
+    const MIN_PAYLOAD_SIZE: usize = 4;
+
+    fn payload_size(&self) -> usize {
+        match self {
+            Self::DefaultLength { .. } => 4,
+            Self::WithLength { .. } => 6,
+            Self::WithCompressionFlag { .. } => 7,
+        }
+    }
+
+    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
+        let mut reader =
+            PayloadReader::with_min_size(Self::COMMAND_ID, data, Self::MIN_PAYLOAD_SIZE)?;
+        let address = reader.read_u32()?;
+        match data.len() {
+            4 => Ok(Self::DefaultLength { address }),
+            5 => Err(MspDecodeError::PayloadTooShort {
+                command_id: Self::COMMAND_ID,
+                required: 6,
+                actual: 5,
+            }),
+            6 => Ok(Self::WithLength {
+                address,
+                length: reader.read_u16()?,
+            }),
+            7 => Ok(Self::WithCompressionFlag {
+                address,
+                length: reader.read_u16()?,
+                allow_compression: reader.read_bool()?,
+            }),
+            _ => Err(MspDecodeError::InvalidPayload {
+                command_id: Self::COMMAND_ID,
+            }),
+        }
+    }
+
+    fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+        let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
+        writer.write_u32(self.address())?;
+        if let Some(length) = self.length() {
+            writer.write_u16(length)?;
+        }
+        if let Some(allow_compression) = self.allow_compression() {
+            writer.write_bool(allow_compression)?;
+        }
+        Ok(writer.written())
+    }
+}
+
+/// Wire layout selected using the controller firmware and the request sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[non_exhaustive]
+pub enum MspDataflashReadReplyFormat {
+    /// INAV replies and Betaflight replies to an address-only request.
+    /// Betaflight can zero-pad this form to 128 data bytes.
+    AddressAndData,
+    /// Betaflight replies to a request with an explicit length.
+    /// The address is followed by a byte count and compression method.
+    BetaflightExtended,
+}
+
+/// Borrowed uncompressed Blackbox data from an `MSP_DATAFLASH_READ` reply.
+///
+/// This view is decode-only. Select the [`MspDataflashReadReplyFormat`] using
+/// the controller's firmware and the [`MspDataflashReadRequest`] sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_DATAFLASH_READ")]
+pub struct MspDataflashReadReplyRef<'a> {
+    /// Flash address echoed by the controller.
+    pub address: u32,
+    data: &'a [u8],
+}
+
+impl<'a> MspDataflashReadReplyRef<'a> {
+    /// Selects dataflash read replies and reports remote or payload errors.
+    #[must_use]
+    pub fn decode_frame(
+        frame: MspFrame<'a>,
+        format: MspDataflashReadReplyFormat,
+    ) -> Option<Result<Self, MspDecodeError>> {
+        super::decode_reply(frame, MSP_DATAFLASH_READ, |payload| {
+            Self::from_bytes(payload, format)
+        })
+    }
+
+    /// Decodes a reply using the specified wire layout.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MspDecodeError::PayloadTooShort`] for truncated headers or
+    /// chunks and [`MspDecodeError::InvalidPayload`] for an extended reply
+    /// with a nonzero compression method or bytes beyond the declared count.
+    pub fn from_bytes(
+        payload: &'a [u8],
+        format: MspDataflashReadReplyFormat,
+    ) -> Result<Self, MspDecodeError> {
+        let header_size = match format {
+            MspDataflashReadReplyFormat::AddressAndData => 4,
+            MspDataflashReadReplyFormat::BetaflightExtended => 7,
+        };
+        let mut reader = PayloadReader::with_min_size(MSP_DATAFLASH_READ, payload, header_size)?;
+        let address = reader.read_u32()?;
+        let data = match format {
+            MspDataflashReadReplyFormat::AddressAndData => {
+                reader.read_bytes(reader.remaining_len())?
+            }
+            MspDataflashReadReplyFormat::BetaflightExtended => {
+                let length = usize::from(reader.read_u16()?);
+                if reader.read_u8()? != 0 {
+                    return Err(MspDecodeError::InvalidPayload {
+                        command_id: MSP_DATAFLASH_READ,
+                    });
+                }
+                let data = reader.read_bytes(length)?;
+                if reader.remaining_len() != 0 {
+                    return Err(MspDecodeError::InvalidPayload {
+                        command_id: MSP_DATAFLASH_READ,
+                    });
+                }
+                data
+            }
+        };
+        Ok(Self { address, data })
+    }
+
+    /// Returns the flash bytes in the reply, including any legacy padding.
+    #[must_use]
+    pub const fn data(&self) -> &'a [u8] {
+        self.data
     }
 }
 

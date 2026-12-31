@@ -42,6 +42,8 @@ pub struct MspVtxConfigExtension {
 }
 
 /// Betaflight-format `MSP_VTX_CONFIG` reply.
+///
+/// For INAV, select [`MspInavVtxConfig`] based on the controller's firmware.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[doc(alias = "MSP_VTX_CONFIG")]
@@ -103,6 +105,106 @@ impl MspPayload for MspVtxConfig {
             writer.write_u16(extension.pit_mode_frequency_mhz)?;
             writer.write_bool(extension.table_available)?;
             extension.table.write(&mut writer)?;
+        }
+        Ok(writer.written())
+    }
+}
+
+/// INAV-format `MSP_VTX_CONFIG` reply.
+///
+/// Select this type for INAV controllers. The configured form carries table
+/// dimensions and a minimum power index, and omits the Betaflight frequency field.
+///
+/// The decoder accepts the single byte `0xff` for an absent device and exactly
+/// 12 bytes for a configured device. It rejects legacy 7- and 11-byte INAV
+/// replies and longer replies, including future extensions. This strict length
+/// check also rejects the 15-byte Betaflight reply, which shares the command ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[doc(alias = "MSP_VTX_CONFIG")]
+pub enum MspInavVtxConfig {
+    /// The one-byte `VTXDEV_UNKNOWN` reply.
+    NoDevice,
+    Configured(MspInavVtxDeviceConfig),
+}
+
+/// VTX settings and table capabilities reported by INAV for a configured device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct MspInavVtxDeviceConfig {
+    pub device_type: u8,
+    pub band: u8,
+    pub channel: u8,
+    pub power: u8,
+    pub pit_mode: u8,
+    pub device_ready: bool,
+    pub low_power_disarm: u8,
+    pub table_available: bool,
+    pub table: MspVtxTableDimensions,
+    pub min_power_index: u8,
+}
+
+impl MspInavVtxConfig {
+    const UNKNOWN_DEVICE: u8 = 0xff;
+    const CONFIGURED_SIZE: usize = 12;
+}
+
+impl MspPayload for MspInavVtxConfig {
+    const COMMAND_ID: u16 = MSP_VTX_CONFIG;
+    const MIN_PAYLOAD_SIZE: usize = 1;
+
+    fn payload_size(&self) -> usize {
+        match self {
+            Self::NoDevice => Self::MIN_PAYLOAD_SIZE,
+            Self::Configured(_) => Self::CONFIGURED_SIZE,
+        }
+    }
+
+    fn from_bytes(data: &[u8]) -> Result<Self, MspDecodeError> {
+        if data == [Self::UNKNOWN_DEVICE] {
+            return Ok(Self::NoDevice);
+        }
+        let required = if data.is_empty() {
+            Self::MIN_PAYLOAD_SIZE
+        } else {
+            Self::CONFIGURED_SIZE
+        };
+        let mut reader = PayloadReader::with_min_size(Self::COMMAND_ID, data, required)?;
+        if data.len() > Self::CONFIGURED_SIZE {
+            return Err(MspDecodeError::InvalidPayload {
+                command_id: Self::COMMAND_ID,
+            });
+        }
+        Ok(Self::Configured(MspInavVtxDeviceConfig {
+            device_type: reader.read_u8()?,
+            band: reader.read_u8()?,
+            channel: reader.read_u8()?,
+            power: reader.read_u8()?,
+            pit_mode: reader.read_u8()?,
+            device_ready: reader.read_bool()?,
+            low_power_disarm: reader.read_u8()?,
+            table_available: reader.read_bool()?,
+            table: MspVtxTableDimensions::read(&mut reader)?,
+            min_power_index: reader.read_u8()?,
+        }))
+    }
+
+    fn to_bytes(&self, buffer: &mut [u8]) -> Result<usize, MspEncodeError> {
+        let mut writer = PayloadWriter::with_min_size(buffer, self.payload_size())?;
+        match self {
+            Self::NoDevice => writer.write_u8(Self::UNKNOWN_DEVICE)?,
+            Self::Configured(config) => {
+                writer.write_u8(config.device_type)?;
+                writer.write_u8(config.band)?;
+                writer.write_u8(config.channel)?;
+                writer.write_u8(config.power)?;
+                writer.write_u8(config.pit_mode)?;
+                writer.write_bool(config.device_ready)?;
+                writer.write_u8(config.low_power_disarm)?;
+                writer.write_bool(config.table_available)?;
+                config.table.write(&mut writer)?;
+                writer.write_u8(config.min_power_index)?;
+            }
         }
         Ok(writer.written())
     }

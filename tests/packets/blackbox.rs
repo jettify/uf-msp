@@ -1,14 +1,21 @@
 use uf_msp::MspDecodeError;
+use uf_msp::MspFrame;
 use uf_msp::commands::MSP_BLACKBOX_CONFIG;
+use uf_msp::commands::MSP_DATAFLASH_READ;
 use uf_msp::commands::MSP_DATAFLASH_SUMMARY;
 use uf_msp::commands::MSP_SDCARD_SUMMARY;
 use uf_msp::packets::MspBlackboxConfig;
 use uf_msp::packets::MspBlackboxConfigTail;
+use uf_msp::packets::MspDataflashReadReplyFormat;
+use uf_msp::packets::MspDataflashReadReplyRef;
+use uf_msp::packets::MspDataflashReadRequest;
 use uf_msp::packets::MspDataflashSummary;
 use uf_msp::packets::MspRequest;
 use uf_msp::packets::MspSdCardSummary;
 
+use super::support::VERSIONS;
 use super::support::assert_packets_roundtrip;
+use super::support::wire;
 
 const BLACKBOX: [u8; 11] = [0x81, 1, 1, 4, 0x20, 0, 2, 0x04, 0x03, 0x02, 0x01];
 const DATAFLASH: [u8; 13] = [0x83, 0x80, 0, 0, 0, 0, 0, 0x80, 0, 0x34, 0x12, 0, 0];
@@ -133,10 +140,184 @@ fn decodes_known_prefixes_of_extended_replies() {
     );
 }
 
+#[test]
+fn dataflash_read_request_layouts_roundtrip() {
+    let address = 0x1234_5678;
+    assert_packets_roundtrip!(&[
+        (
+            MspDataflashReadRequest::DefaultLength { address },
+            [0x78, 0x56, 0x34, 0x12],
+        ),
+        (
+            MspDataflashReadRequest::WithLength {
+                address,
+                length: 512
+            },
+            [0x78, 0x56, 0x34, 0x12, 0, 2],
+        ),
+        (
+            MspDataflashReadRequest::WithCompressionFlag {
+                address,
+                length: 512,
+                allow_compression: false,
+            },
+            [0x78, 0x56, 0x34, 0x12, 0, 2, 0],
+        ),
+        (
+            MspDataflashReadRequest::WithCompressionFlag {
+                address,
+                length: 512,
+                allow_compression: true,
+            },
+            [0x78, 0x56, 0x34, 0x12, 0, 2, 1],
+        ),
+    ]);
+    let truncated_address = [0; 3];
+    for actual in 0..=truncated_address.len() {
+        assert_eq!(
+            MspDataflashReadRequest::try_from(&truncated_address[..actual]),
+            Err(MspDecodeError::PayloadTooShort {
+                command_id: MSP_DATAFLASH_READ,
+                required: 4,
+                actual,
+            })
+        );
+    }
+    assert_eq!(
+        MspDataflashReadRequest::try_from(&[0; 5][..]),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_DATAFLASH_READ,
+            required: 6,
+            actual: 5,
+        })
+    );
+    assert_eq!(
+        MspDataflashReadRequest::try_from(&[0; 8][..]),
+        Err(MspDecodeError::InvalidPayload {
+            command_id: MSP_DATAFLASH_READ,
+        })
+    );
+}
+
+#[test]
+fn dataflash_read_request_accessors_preserve_optional_wire_fields() {
+    let payload = [0x78, 0x56, 0x34, 0x12, 0, 2, 1];
+    for (bytes, length, allow_compression) in [
+        (&payload[..4], None, None),
+        (&payload[..6], Some(512), None),
+        (&payload[..], Some(512), Some(true)),
+        (&[0x78, 0x56, 0x34, 0x12, 0, 2, 0], Some(512), Some(false)),
+    ] {
+        let request = MspDataflashReadRequest::try_from(bytes).unwrap();
+        assert_eq!(request.address(), 0x1234_5678);
+        assert_eq!(request.length(), length);
+        assert_eq!(request.allow_compression(), allow_compression);
+    }
+}
+
+#[test]
+fn dataflash_read_borrows_chunks_in_the_selected_layout() {
+    use MspDataflashReadReplyFormat::{AddressAndData, BetaflightExtended};
+
+    let mut inav = vec![0x78, 0x56, 0x34, 0x12];
+    let mut betaflight = vec![0x78, 0x56, 0x34, 0x12, 0, 1, 0];
+    let data = [0xab; 256];
+    inav.extend(data);
+    betaflight.extend(data);
+
+    for version in VERSIONS {
+        for (format, payload, data_offset) in [
+            (AddressAndData, &inav, 4),
+            (BetaflightExtended, &betaflight, 7),
+        ] {
+            let bytes = wire(version, b'>', MSP_DATAFLASH_READ, payload);
+            let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+            let reply = MspDataflashReadReplyRef::decode_frame(frame, format)
+                .unwrap()
+                .unwrap();
+            assert_eq!(reply.address, 0x1234_5678);
+            assert_eq!(reply.data(), data);
+            assert!(core::ptr::eq(reply.data(), &frame.payload()[data_offset..]));
+        }
+
+        let bytes = wire(version, b'!', MSP_DATAFLASH_READ, &[]);
+        let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+        assert_eq!(
+            MspDataflashReadReplyRef::decode_frame(frame, AddressAndData),
+            Some(Err(MspDecodeError::RemoteError {
+                command_id: MSP_DATAFLASH_READ,
+            }))
+        );
+        let bytes = wire(version, b'<', MSP_DATAFLASH_READ, &[0; 4]);
+        let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+        assert_eq!(
+            MspDataflashReadReplyRef::decode_frame(frame, AddressAndData),
+            None
+        );
+        let bytes = wire(version, b'>', MSP_DATAFLASH_SUMMARY, &DATAFLASH);
+        let frame = MspFrame::try_from(bytes.as_slice()).unwrap();
+        assert_eq!(
+            MspDataflashReadReplyRef::decode_frame(frame, AddressAndData),
+            None
+        );
+    }
+
+    for (format, payload) in [
+        (AddressAndData, &[0; 4][..]),
+        (BetaflightExtended, &[0; 7][..]),
+    ] {
+        let reply = MspDataflashReadReplyRef::from_bytes(payload, format).unwrap();
+        assert!(reply.data().is_empty());
+    }
+}
+
+#[test]
+fn dataflash_read_rejects_malformed_replies() {
+    use MspDataflashReadReplyFormat::{AddressAndData, BetaflightExtended};
+
+    let truncated_address = [0; 3];
+    for actual in 0..=truncated_address.len() {
+        assert_eq!(
+            MspDataflashReadReplyRef::from_bytes(&truncated_address[..actual], AddressAndData),
+            Err(MspDecodeError::PayloadTooShort {
+                command_id: MSP_DATAFLASH_READ,
+                required: 4,
+                actual,
+            })
+        );
+    }
+
+    assert_eq!(
+        MspDataflashReadReplyRef::from_bytes(&[0; 6], BetaflightExtended),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_DATAFLASH_READ,
+            required: 7,
+            actual: 6,
+        })
+    );
+    assert_eq!(
+        MspDataflashReadReplyRef::from_bytes(&[0, 0, 0, 0, 2, 0, 0, 0xaa], BetaflightExtended),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_DATAFLASH_READ,
+            required: 9,
+            actual: 8,
+        })
+    );
+    for payload in [[0, 0, 0, 0, 1, 0, 1, 0xaa], [0, 0, 0, 0, 0, 0, 0, 0xaa]] {
+        assert_eq!(
+            MspDataflashReadReplyRef::from_bytes(&payload, BetaflightExtended),
+            Err(MspDecodeError::InvalidPayload {
+                command_id: MSP_DATAFLASH_READ,
+            })
+        );
+    }
+}
+
 uf_msp::msp_packet_enum! {
     enum BlackboxPacket {
         Config(MspBlackboxConfig),
         Dataflash(MspDataflashSummary),
+        Read(MspDataflashReadRequest),
         SdCard(MspSdCardSummary),
     }
 }

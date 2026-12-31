@@ -191,7 +191,7 @@ over MSP.
 | `MSP_SET_RX_MAP` | `0x41` | 🔴 | Set RX map, numchannels to set comes from MSP_RX_MAP |
 | `MSP_REBOOT` | `0x44` | 🟢 | Owned parameterized request and response decoding; Reboot settings |
 | `MSP_DATAFLASH_SUMMARY` | `0x46` | 🟢 | Empty request and typed dataflash storage summary (`MspDataflashSummary`) |
-| `MSP_DATAFLASH_READ` | `0x47` | 🔴 | Get content of dataflash chip |
+| `MSP_DATAFLASH_READ` | `0x47` | 🟢 | Typed requests and borrowed uncompressed replies for INAV and Betaflight |
 | `MSP_DATAFLASH_ERASE` | `0x48` | 🔴 | Erase dataflash chip |
 | `MSP_FAILSAFE_CONFIG` | `0x4B` | 🟢 | Empty request and typed Betaflight failsafe settings (`MspFailsafeConfig`) |
 | `MSP_SET_FAILSAFE_CONFIG` | `0x4C` | 🔴 | Set failsafe settings |
@@ -206,7 +206,7 @@ over MSP.
 | `MSP_SET_OSD_CONFIG` | `0x55` | 🔴 | Set OSD settings |
 | `MSP_OSD_CHAR_READ` | `0x56` | 🔴 | Get OSD characters |
 | `MSP_OSD_CHAR_WRITE` | `0x57` | 🔴 | Set OSD characters |
-| `MSP_VTX_CONFIG` | `0x58` | 🟢 | Polling request and 9-byte or 15-byte Betaflight-format reply |
+| `MSP_VTX_CONFIG` | `0x58` | 🟢 | Polling request and firmware-specific replies via `MspVtxConfig` for Betaflight or `MspInavVtxConfig` for INAV |
 | `MSP_SET_VTX_CONFIG` | `0x59` | 🟢 | ExpressLRS short requests, Betaflight extensions, and empty acknowledgment |
 | `MSP_ADVANCED_CONFIG` | `0x5A` | 🔴 | Get advanced configuration |
 | `MSP_SET_ADVANCED_CONFIG` | `0x5B` | 🔴 | Set advanced configuration |

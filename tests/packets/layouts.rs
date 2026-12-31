@@ -489,6 +489,56 @@ fn vtx_packets_roundtrip_and_preserve_layouts() {
 }
 
 #[test]
+fn inav_vtx_reply_roundtrips_with_firmware_specific_fields() {
+    use uf_msp::commands::MSP_VTX_CONFIG;
+    use uf_msp::packets::MspInavVtxConfig;
+    use uf_msp::packets::MspInavVtxDeviceConfig;
+    use uf_msp::packets::MspVtxTableDimensions;
+
+    let configured = MspInavVtxConfig::Configured(MspInavVtxDeviceConfig {
+        device_type: 3,
+        band: 5,
+        channel: 1,
+        power: 3,
+        pit_mode: 0,
+        device_ready: true,
+        low_power_disarm: 2,
+        table_available: true,
+        table: MspVtxTableDimensions {
+            bands: 5,
+            channels: 8,
+            power_levels: 4,
+        },
+        min_power_index: 1,
+    });
+    let payload = [3, 5, 1, 3, 0, 1, 2, 1, 5, 8, 4, 1];
+    assert_packets_roundtrip!(&[(configured, payload), (MspInavVtxConfig::NoDevice, [0xff]),]);
+    for actual in 0..payload.len() {
+        assert_eq!(
+            MspInavVtxConfig::try_from(&payload[..actual]),
+            Err(MspDecodeError::PayloadTooShort {
+                command_id: MSP_VTX_CONFIG,
+                required: if actual == 0 { 1 } else { 12 },
+                actual,
+            })
+        );
+    }
+    assert_eq!(
+        MspInavVtxConfig::try_from(&[0xff, 0x00][..]),
+        Err(MspDecodeError::PayloadTooShort {
+            command_id: MSP_VTX_CONFIG,
+            required: 12,
+            actual: 2,
+        })
+    );
+    let betaflight = [3, 5, 1, 3, 0, 0x95, 0x16, 1, 2, 0x84, 0x16, 1, 5, 8, 4];
+    assert!(matches!(
+        MspInavVtxConfig::try_from(betaflight.as_slice()),
+        Err(MspDecodeError::InvalidPayload { .. })
+    ));
+}
+
+#[test]
 fn backpack_packets_roundtrip_as_mspv2_requests() {
     use uf_msp::packets::MAX_BACKPACK_HEAD_TRACKING_CHANNELS;
     use uf_msp::packets::MspBackpackSetHeadTracking;
